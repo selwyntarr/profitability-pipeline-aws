@@ -1,0 +1,55 @@
+SHELL := /bin/bash
+VENV := .venv/bin
+export AWS_DEFAULT_REGION ?= eu-west-2
+SCALE ?= demo
+
+.PHONY: up down deploy seed run-sources run-source-api run-source-scrape run-source-email \
+        demo stats test redrive dashboard clean
+
+up:            ## Start LocalStack + mock services
+	docker compose up -d --build
+	@echo "Waiting for LocalStack..." && until curl -sf http://localhost:4566/_localstack/health >/dev/null; do sleep 1; done
+	@echo "LocalStack is up."
+
+down:          ## Stop everything
+	docker compose down -v
+
+deploy:        ## Apply Terraform to LocalStack
+	cd infra && ../$(VENV)/tflocal init -input=false >/dev/null && ../$(VENV)/tflocal apply -auto-approve
+
+seed:          ## Prepare datasets and mock seeds (SCALE=demo|large)
+	$(VENV)/python seed/prepare_data.py --scale $(SCALE)
+
+run-source-api:    ## Trigger the API poller Lambda manually
+	$(VENV)/awslocal lambda invoke --function-name api-poller --payload '{}' /dev/null >/dev/null && echo "api-poller invoked"
+
+run-source-scrape: ## Run the real scraper -> CSV -> S3
+	$(VENV)/python sources/scraper/scrape.py
+
+run-source-email:  ## Generate supplier emails, parse inbox -> CSV -> S3
+	$(VENV)/python sources/email_ingest/generate_emails.py --scale $(SCALE)
+	$(VENV)/python sources/email_ingest/parse_inbox.py
+
+run-sources: run-source-api run-source-scrape run-source-email  ## Fire all three sources
+
+stats:         ## Pipeline throughput stats
+	$(VENV)/python scripts/stats.py
+
+redrive:       ## Replay messages from the DLQs
+	$(VENV)/python scripts/redrive.py
+
+test:          ## Unit tests (no AWS needed)
+	$(VENV)/python -m pytest tests -x -q --ignore=tests/e2e
+
+test-e2e:      ## End-to-end tests against running LocalStack
+	$(VENV)/python -m pytest tests/e2e -x -q
+
+dashboard:     ## Run dashboard API + web dev server
+	cd dashboard/web && npm run dev &
+	$(VENV)/python -m uvicorn dashboard.api.main:app --reload --port 8500
+
+demo: up deploy seed run-sources  ## Cold start to populated pipeline
+	@echo "Demo data flowing. Start the UI with: make dashboard"
+
+clean: down
+	rm -rf data/raw data/feeds inbox infra/.terraform infra/terraform.tfstate*

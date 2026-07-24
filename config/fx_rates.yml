@@ -1,0 +1,7 @@
+# Static FX rates to GBP (deterministic ballpark; a real deployment would
+# pull daily rates).
+rates_to_gbp:
+  GBP: 1.0
+  CNY: 0.11
+  USD: 0.79
+  EUR: 0.85

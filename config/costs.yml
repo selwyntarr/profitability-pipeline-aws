@@ -1,0 +1,40 @@
+# Cost model assumptions. Simple VAT model: import VAT is baked into landed
+# cost, sale price is taken gross (no output-VAT/reclaim modeling).
+shipping:
+  sea_freight_gbp_per_kg: 2.80
+
+duty:
+  default_rate: 0.037   # blended category rate
+
+vat:
+  import_rate: 0.20
+
+amazon_fees:            # fallbacks when the Seller API fees estimate is missing
+  referral_rate: 0.15
+  fba_bands_kg:         # [max_weight_kg, fee_gbp]
+    - [0.15, 1.83]
+    - [0.25, 2.29]
+    - [0.50, 2.94]
+    - [1.00, 3.48]
+    - [2.00, 4.66]
+    - [999.0, 6.50]
+
+allowances:
+  returns_rate: 0.03            # share of sales returned at full cost
+  storage_gbp_per_unit_month: 0.15
+
+demand:
+  # est_monthly_sales fallback: rank_curve(sales_rank) = a * rank^-b, clamped
+  rank_curve_a: 45000.0
+  rank_curve_b: 0.55
+  max_monthly_sales: 5000
+
+verdict:
+  buy:
+    min_margin: 0.25
+    min_roi: 0.50
+    min_monthly_sales: 100
+    min_price_stability: 0.85
+  watch:
+    min_margin: 0.15
+    min_roi: 0.30
