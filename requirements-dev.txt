@@ -1,0 +1,12 @@
+# Host-side tooling; Lambdas themselves are stdlib + boto3 only.
+localstack
+terraform-local
+awscli-local
+awscli
+boto3
+pyyaml
+pytest
+requests
+beautifulsoup4
+fastapi
+uvicorn[standard]

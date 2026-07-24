@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Profitability Pipeline — Project Report</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300..800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --ground: #F4F6F8; --panel: #FFFFFF; --panel-2: #EDF1F4;
+    --ink: #1D2935; --ink-soft: #51616F; --ink-faint: #8A97A3;
+    --line: #DCE3E9; --accent: #0F6E7A; --accent-soft: #E3F0F1;
+    --buy: #2F9E5F; --buy-bg: #E5F4EB; --watch: #B07A14; --watch-bg: #F7EFDC;
+    --skip: #C4463D; --skip-bg: #F8E7E5; --nodata: #6B7A87; --nodata-bg: #ECEFF2;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --body: "Open Sans", "Segoe UI", system-ui, sans-serif;
+    --shadow: 0 1px 3px rgba(29,41,53,.08), 0 4px 16px rgba(29,41,53,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #10161C; --panel: #19212B; --panel-2: #1F2933;
+      --ink: #E3EAF1; --ink-soft: #9FAEBB; --ink-faint: #6B7A87;
+      --line: #2A3641; --accent: #4FB3BF; --accent-soft: #14333A;
+      --buy: #4FBF82; --buy-bg: #14301F; --watch: #D9A440; --watch-bg: #33290F;
+      --skip: #E06A60; --skip-bg: #391613; --nodata: #8A97A3; --nodata-bg: #232D36;
+      --shadow: 0 1px 3px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.25);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #10161C; --panel: #19212B; --panel-2: #1F2933;
+    --ink: #E3EAF1; --ink-soft: #9FAEBB; --ink-faint: #6B7A87;
+    --line: #2A3641; --accent: #4FB3BF; --accent-soft: #14333A;
+    --buy: #4FBF82; --buy-bg: #14301F; --watch: #D9A440; --watch-bg: #33290F;
+    --skip: #E06A60; --skip-bg: #391613; --nodata: #8A97A3; --nodata-bg: #232D36;
+    --shadow: 0 1px 3px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.25);
+  }
+  :root[data-theme="light"] {
+    --ground: #F4F6F8; --panel: #FFFFFF; --panel-2: #EDF1F4;
+    --ink: #1D2935; --ink-soft: #51616F; --ink-faint: #8A97A3;
+    --line: #DCE3E9; --accent: #0F6E7A; --accent-soft: #E3F0F1;
+    --buy: #2F9E5F; --buy-bg: #E5F4EB; --watch: #B07A14; --watch-bg: #F7EFDC;
+    --skip: #C4463D; --skip-bg: #F8E7E5; --nodata: #6B7A87; --nodata-bg: #ECEFF2;
+    --shadow: 0 1px 3px rgba(29,41,53,.08), 0 4px 16px rgba(29,41,53,.05);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.55 var(--body); -webkit-font-smoothing: antialiased; }
+  main { max-width: 1020px; margin: 0 auto; padding: 0 24px 96px; }
+  a { color: var(--accent); }
+  .topnav { position: sticky; top: 0; z-index: 40; background: color-mix(in srgb, var(--ground) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .topnav-in { max-width: 1020px; margin: 0 auto; padding: 10px 24px; display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  .topnav b { font-size: 13.5px; margin-right: 10px; }
+  .topnav a { color: var(--ink-soft); text-decoration: none; font-size: 12.5px; padding: 4px 9px; border-radius: 6px; }
+  .topnav a:hover { background: var(--panel-2); color: var(--ink); }
+  header.hero { padding: 52px 0 6px; }
+  .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+  h1 { font-size: clamp(27px, 4.5vw, 38px); font-weight: 600; line-height: 1.12; margin: 10px 0 12px; text-wrap: balance; }
+  .lede { color: var(--ink-soft); max-width: 66ch; margin: 0; }
+  section { margin-top: 56px; scroll-margin-top: 64px; }
+  h2 { font-size: 22px; font-weight: 600; margin: 0 0 14px; }
+  h2 .n { color: var(--ink-faint); font-weight: 400; margin-right: 6px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 18px; margin-bottom: 16px; }
+  .card h3 { margin: 0 0 10px; font-size: 15px; }
+  .card p { color: var(--ink-soft); max-width: 70ch; }
+  .card > :first-child { margin-top: 0; } .card > :last-child { margin-bottom: 0; }
+  code { font: 12.5px var(--mono); background: var(--panel-2); border-radius: 4px; padding: 1px 5px; }
+  pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font: 12.5px/1.6 var(--mono); }
+  pre code { background: none; padding: 0; }
+  .tbl-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-faint); padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  td.m { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font: 700 11px var(--mono); letter-spacing: .05em; padding: 3px 10px; border-radius: 99px; }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 99px; background: currentColor; }
+  .badge.buy { color: var(--buy); background: var(--buy-bg); } .badge.watch { color: var(--watch); background: var(--watch-bg); }
+  .badge.skip { color: var(--skip); background: var(--skip-bg); } .badge.nodata { color: var(--nodata); background: var(--nodata-bg); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .cap { display: flex; gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 13.5px; }
+  .cap:last-child { border-bottom: 0; }
+  .cap::before { content: "✓"; color: var(--buy); font-weight: 700; flex-shrink: 0; }
+  .cap b { font-weight: 700; }
+  .cap span { color: var(--ink-soft); }
+  .muted { color: var(--ink-faint); }
+  .stage { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--panel); padding: 10px 16px; }
+  .s-arrow { font: 600 11.5px var(--mono); color: var(--ink-faint); padding: 6px 0 6px 20px; }
+  .stage h4 { margin: 2px 0 6px; font-size: 14px; }
+  .stage ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink-soft); }
+  .note { border-left: 3px solid var(--watch); background: var(--watch-bg); border-radius: 0 8px 8px 0; padding: 10px 14px; font-size: 13.5px; color: var(--ink-soft); margin: 12px 0; }
+  footer { margin-top: 72px; color: var(--ink-faint); font-size: 12.5px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="topnav"><div class="topnav-in">
+  <b>Profitability Pipeline · Report</b>
+  <a href="#capabilities">Capabilities</a>
+  <a href="#architecture">Architecture</a>
+  <a href="#data">Data</a>
+  <a href="#model">Model</a>
+  <a href="#storage">Storage</a>
+  <a href="#dashboard">Dashboard</a>
+  <a href="#scale">Scale</a>
+  <a href="#ops">Ops</a>
+  <a href="#testing">Testing</a>
+  <a href="#decisions">Decisions</a>
+  <a href="#roadmap">Roadmap</a>
+</div></div>
+
+<main>
+<header class="hero">
+  <div class="eyebrow">Source of truth · v1</div>
+  <h1>Profitability Pipeline — China suppliers → UK Amazon, on LocalStack</h1>
+  <p class="lede">A full recreation of a production sourcing pipeline: three supplier data channels land CSVs in S3, an event-driven Lambda chain normalizes, enriches with market data, and scores every product for UK profitability — surfaced in a React dashboard. Every AWS piece runs locally in LocalStack; no AWS account required. This report is the project's source of truth; the README is the quickstart.</p>
+</header>
+
+<section id="capabilities">
+  <h2><span class="n">1</span>Capabilities</h2>
+  <div class="card">
+    <div class="cap"><b>Three ingestion channels</b><span>— real BeautifulSoup scrape of books.toscrape.com, RFC-822 .eml inbox with CSV attachments, and a paginated API-key-authenticated supplier API polled by Lambda on an EventBridge schedule.</span></div>
+    <div class="cap"><b>Real product data</b><span>— live-streamed slice of the Open Food Facts dump (real EAN barcodes, names, brands); committed offline sample keeps the repo runnable without network.</span></div>
+    <div class="cap"><b>Event-driven ETL</b><span>— S3 ObjectCreated → ingest Lambda → DynamoDB Stream → profitability Lambda. No orchestrator; each stage triggers the next.</span></div>
+    <div class="cap"><b>Schema normalization</b><span>— three deliberately different dirty schemas mapped to one canonical record; FX conversion, unit parsing, EAN validation; bad rows quarantined with machine-readable reasons.</span></div>
+    <div class="cap"><b>Market enrichment</b><span>— mock Keepa (price, 90-day avg, rank, units sold 30d, offers) and mock Amazon Seller API (per-ASIN fee estimates, listing gating), both deterministic FastAPI services.</span></div>
+    <div class="cap"><b>Profitability scoring</b><span>— landed cost (freight, duty, import VAT), fees, returns/storage allowances → profit, margin, ROI, breakeven, capital at MOQ, demand estimate → BUY / WATCH / SKIP / NO_DATA with the deciding rule stored.</span></div>
+    <div class="cap"><b>Multi-supplier dedup</b><span>— same EAN from several suppliers scored once on the cheapest landed cost, full comparison kept for the UI.</span></div>
+    <div class="cap"><b>Failure handling</b><span>— SQS dead-letter queues on both event-driven Lambdas, <code>make redrive</code> replay, reject zone in S3, DLQ depth on the dashboard.</span></div>
+    <div class="cap"><b>Alerting</b><span>— products newly becoming BUY publish to an SNS topic.</span></div>
+    <div class="cap"><b>Dashboard</b><span>— React + Radix Primitives behind a demo login: overview stats, comprehensively filterable product table, cost-waterfall detail drawer, pipeline health page, light/dark themes, data-freshness header.</span></div>
+    <div class="cap"><b>Two scale modes</b><span>— ~1k-SKU demo (seconds) and 100k+-SKU showcase with chunked CSVs fanning out to parallel Lambda invocations and batched DynamoDB writes.</span></div>
+    <div class="cap"><b>IaC + tests + CI</b><span>— Terraform via tflocal, pure-function unit tests, an end-to-end test against running LocalStack, GitHub Actions running tests and terraform validate.</span></div>
+  </div>
+</section>
+
+<section id="architecture">
+  <h2><span class="n">2</span>Architecture &amp; ETL</h2>
+  <div class="card">
+<pre><code>books.toscrape.com ──scraper.py───► CSV ─┐   (real scrape)
+inbox/*.eml ───────parse_inbox────► CSV ─┼─► s3://raw-supplier-data/{source}/{date}/*.csv
+supplier API ──────poller Lambda──► CSV ─┘        │ S3 ObjectCreated
+   (EventBridge rate(5 min) + manual)             ▼
+                                     ingest Lambda ── rejects ──► s3://…/rejected/*.jsonl
+                                          │ upsert                failures ► SQS ingest-dlq
+                                          ▼
+                                DynamoDB products (+ ean-index GSI)
+                                          │ DynamoDB Stream (NEW_AND_OLD_IMAGES)
+                                          ▼
+                              profitability Lambda ──► mock Keepa ─ market data
+                                          │        └─► mock SP-API ─ fees + gating
+                                          │ new BUY ► SNS new-buy-alerts
+                                          ▼            failures ► SQS profitability-dlq
+                                DynamoDB profitability (+ verdict-index GSI)
+                                          ▼
+                          FastAPI dashboard API ──► React + Radix dashboard</code></pre>
+    <p>Seven logical stages: <b>Extract</b> (three channels) → <b>Land</b> (immutable raw zone, partitioned by source and date — replaying it rebuilds everything downstream) → <b>Transform</b> (per-source parser chosen by key prefix; header mapping, type coercion, FX→GBP, unit normalization, EAN checksum, idempotent dedupe on <code>(supplier, identifier)</code>) → <b>Canonical store</b> → <b>Enrich</b> → <b>Score</b> → <b>Report</b>. The dashboard is a pure consumer; every business rule lives in the pipeline.</p>
+  </div>
+</section>
+
+<section id="data">
+  <h2><span class="n">3</span>Data sources &amp; the real-data story</h2>
+  <div class="card tbl-wrap">
+    <table>
+      <tr><th>Source</th><th>Data</th><th>Format quirks it contributes</th><th>Supplier persona</th></tr>
+      <tr><td><span class="badge buy">scrape</span></td><td>books.toscrape.com — real HTTP crawl (pagination, detail pages, price/stock parsing), a site explicitly built to be scraped</td><td class="m">GBP prices, hex UPCs (not EANs → NO_DATA-prone), availability counts</td><td>Books-Wholesale-UK</td></tr>
+      <tr><td><span class="badge watch">api</span></td><td>Open Food Facts dump slice — real EAN-barcoded products, streamed (never fully downloaded; the dump is ~9 GB)</td><td class="m">JSON→CSV, USD costs, weight in grams, ~4% null EANs, ~6% null weights</td><td>GZ-Foods</td></tr>
+      <tr><td><span class="badge skip">email</span></td><td>Same OFF catalog cut into messy price-list CSVs inside real .eml attachments</td><td class="m">"Item No." / "FOB Price USD" headers, weight in kg, ~2% malformed rows (missing price, bad EAN, banner lines)</td><td>SZH-Trading</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3>Honest synthesis, stated openly</h3>
+    <p>Open datasets carry <em>retail</em> prices, not supplier FOB costs — so supplier cost is synthesized as a seeded fraction (18–45%) of simulated UK retail, per product, deterministic across runs. UK market data (mock Keepa) and fees (mock SP-API) are likewise deterministic per identifier via SHA-256-seeded synthesis, with a seed-file override hook (<code>data/feeds/keepa_seed.json</code>) where a real Amazon UK dataset can be plugged in. ~5% of email EANs deliberately overlap the API feed so multi-supplier comparison has real cases; ~20% of identifiers return Keepa 404 → <span class="badge nodata">NO_DATA</span>.</p>
+  </div>
+</section>
+
+<section id="model">
+  <h2><span class="n">4</span>Profitability model</h2>
+  <div class="card">
+<pre><code>landed  = unit_cost_gbp + weight×£2.80/kg + duty 3.7% + import VAT 20%   (simple VAT model)
+fees    = SP-API getMyFeesEstimate   (fallback: price×15% + FBA weight band)
+allow   = returns 3%×price + storage £0.15/unit·month
+profit  = amazon_price − landed − fees − allow
+margin  = profit ÷ price        ROI = profit ÷ landed
+demand  = keepa units_sold_30d  (fallback: 45000×rank^−0.55, capped 5000)
+extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
+          (price ÷ 90-day avg) · capital required (MOQ × landed)</code></pre>
+    <div class="tbl-wrap"><table>
+      <tr><th>Verdict</th><th>Rule</th></tr>
+      <tr><td><span class="badge buy">BUY</span></td><td class="m">¬restricted ∧ margin ≥ 25% ∧ ROI ≥ 50% ∧ est sales ≥ 100/mo ∧ stability ≥ 0.85</td></tr>
+      <tr><td><span class="badge watch">WATCH</span></td><td class="m">¬restricted ∧ margin ≥ 15% ∧ ROI ≥ 30%</td></tr>
+      <tr><td><span class="badge skip">SKIP</span></td><td class="m">everything else, incl. gated listings — with the failed rule stored (e.g. "margin 9.1% &lt; 15%")</td></tr>
+      <tr><td><span class="badge nodata">NO_DATA</span></td><td class="m">no identifier match in market data</td></tr>
+    </table></div>
+    <p>All thresholds and cost knobs live in <code>config/costs.yml</code>; FX in <code>config/fx_rates.yml</code>. The math is pure functions in <code>shared/pipeline_shared/profitability.py</code> — no I/O, unit-tested including a breakeven round-trip property.</p>
+  </div>
+</section>
+
+<section id="storage">
+  <h2><span class="n">5</span>Storage &amp; data model</h2>
+  <div class="card tbl-wrap">
+    <table>
+      <tr><th>Table</th><th>Key</th><th>Contents</th><th>Extras</th></tr>
+      <tr><td class="m">products</td><td class="m">product_id = supplier#ident</td><td>Canonical records: name, ean, source, unit_cost_gbp (+original), weight_kg, moq, ingested_at</td><td class="m">stream NEW_AND_OLD_IMAGES · ean-index GSI</td></tr>
+      <tr><td class="m">profitability</td><td class="m">ean (or ident)</td><td>All metrics, verdict + deciding rule, market snapshot, supplier_offers[], scored_at</td><td class="m">verdict-index GSI</td></tr>
+      <tr><td class="m">runs</td><td class="m">run_id = source#ts#file</td><td>Per-object ingest stats: rows in/accepted/rejected, finished_at</td><td class="m">powers Pipeline page + make stats</td></tr>
+    </table>
+  </div>
+  <div class="note">Why DynamoDB (not RDS): RDS is LocalStack-Pro-only, and the access patterns here are key-value + stream — a natural DynamoDB fit. The relational-mart layer is on the roadmap as a deliberate exclusion.</div>
+</section>
+
+<section id="dashboard">
+  <h2><span class="n">6</span>Dashboard</h2>
+  <div class="grid2">
+    <div class="card"><h3>Overview</h3><p>Stat cards (products scored, % profitable, best margin, capital for top-10 buys), verdict donut, per-source counts, top opportunities by est. monthly profit. "Last updated" freshness timestamp in the header, app-wide, refreshed every 30 s.</p></div>
+    <div class="card"><h3>Products</h3><p>Server-side search (name/EAN/supplier), verdict toggle group, source select, min-margin slider, restricted switch, any-column sort, pagination — all filter state in the URL, so views are shareable. Row click opens the detail drawer.</p></div>
+    <div class="card"><h3>Product detail</h3><p>Cost-breakdown waterfall (price → landed → fees → allowances → profit), verdict with deciding rule, Keepa snapshot (rank, sold 30d, 90-day avg, offers), breakeven, capital at MOQ, and the multi-supplier comparison with the cheapest landed cost marked.</p></div>
+    <div class="card"><h3>Pipeline</h3><p>Per-source cards (accepted/rejected progress, last run), DLQ depth chips, recent ingest runs table — the "trust the numbers" page.</p></div>
+  </div>
+  <div class="card"><h3>Auth &amp; stack</h3><p>Single demo user (creds in <code>.env</code>, default <code>demo/demo123</code>), HMAC-signed session cookie, every /api route protected. React 19 + Vite + TypeScript, Radix Primitives styled with a custom token system (Open Sans, teal accent, light/dark), recharts for the donut, FastAPI backend reading DynamoDB with a 15 s scan cache.</p></div>
+</section>
+
+<section id="scale">
+  <h2><span class="n">7</span>Scale &amp; performance</h2>
+  <div class="card">
+    <p><code>SCALE=demo</code> (default): ~700 supplier SKUs + 200 scraped books; a full cold start to a populated dashboard takes a couple of minutes, most of it Docker builds. <code>SCALE=large</code>: 100k+ SKUs — sources emit chunked CSVs (5k rows each), S3 events fan the chunks out to parallel ingest invocations, DynamoDB writes are batched, and <code>make stats</code> reports rows/sec, per-source acceptance and reject rates from the <code>runs</code> table.</p>
+    <div class="note">Honesty note: the production system this recreates processed millions of SKUs on real AWS; the local demonstration is sized for a laptop at 100k+. The architecture — chunking, fan-out, idempotent batch upserts — is the same shape.</div>
+  </div>
+</section>
+
+<section id="ops">
+  <h2><span class="n">8</span>Ops runbook</h2>
+  <div class="card tbl-wrap">
+    <table>
+      <tr><th>Command</th><th>What it does</th></tr>
+      <tr><td class="m">make up / down</td><td>Start/stop LocalStack 4.9 + the three mock containers (docker compose)</td></tr>
+      <tr><td class="m">make deploy</td><td>Package Lambda zips (configs vendored YAML→JSON) and <code>tflocal apply</code></td></tr>
+      <tr><td class="m">make seed [SCALE=large]</td><td>Stream Open Food Facts slice, build API/email feeds + mock seeds</td></tr>
+      <tr><td class="m">make run-sources</td><td>Fire all three sources (or run-source-api / -scrape / -email individually)</td></tr>
+      <tr><td class="m">make demo</td><td>Cold start: up → deploy → seed → run-sources</td></tr>
+      <tr><td class="m">make dashboard</td><td>FastAPI on :8500 + Vite dev server on :5173</td></tr>
+      <tr><td class="m">make stats</td><td>Throughput report from the runs table</td></tr>
+      <tr><td class="m">make redrive</td><td>Replay DLQ messages back through their Lambda</td></tr>
+      <tr><td class="m">make test / test-e2e</td><td>Unit tests (no AWS) / end-to-end against running LocalStack</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3>Failure paths, verified</h3>
+    <p><b>Bad rows</b> → <code>s3://raw-supplier-data/rejected/*.jsonl</code> with source, reason, and the original row. <b>Lambda crashes</b> → async retries (2×, backoff) then the event lands in <code>ingest-dlq</code> / <code>profitability-dlq</code>; depth is visible on the Pipeline page and <code>make redrive</code> re-invokes the owning function with the original payload. <b>Reruns are safe</b>: ingest upserts by product_id, scoring upserts by EAN — replaying raw objects is idempotent. The EventBridge <code>rate(5 minutes)</code> schedule keeps the API source flowing without manual triggers.</p>
+  </div>
+</section>
+
+<section id="testing">
+  <h2><span class="n">9</span>Testing &amp; CI</h2>
+  <div class="card">
+    <p><b>Unit</b> (<code>tests/</code>, no AWS): FX conversion, all three normalizers including reject reasons, and the scoring engine — worked example, verdict boundaries, restricted gating, price-spike guard, rank-curve fallback, breakeven round-trip. <b>E2E</b> (<code>tests/e2e/</code>, needs LocalStack): drops a CSV with one good and one broken row into S3 and asserts the canonical record, the reject file, and the scored result appear. <b>CI</b> (GitHub Actions): unit tests + <code>terraform validate</code> on every push.</p>
+  </div>
+</section>
+
+<section id="decisions">
+  <h2><span class="n">10</span>Design decisions</h2>
+  <div class="card tbl-wrap">
+    <table>
+      <tr><th>Decision</th><th>Why</th></tr>
+      <tr><td>Event-driven chain, no Step Functions</td><td>S3 events + DynamoDB Streams express this DAG naturally; an orchestrator would add moving parts without adding control</td></tr>
+      <tr><td>DynamoDB only</td><td>Key-value + stream access patterns; RDS is LocalStack-Pro-only</td></tr>
+      <tr><td>Simple VAT model</td><td>Import VAT in landed cost, gross sale price — deterministic ballpark matching the original pipeline, stated in the model card</td></tr>
+      <tr><td>Deterministic mocks (seeded hash)</td><td>Stable demos, reproducible tests, no shared state between containers; real-data override hook retained</td></tr>
+      <tr><td>Scrape target is books.toscrape.com</td><td>Real scraping mechanics without ToS violations or anti-bot flakiness a portfolio repo can't afford</td></tr>
+      <tr><td>Configs vendored YAML→JSON into zips</td><td>Zero third-party deps inside Lambdas (stdlib + boto3 only)</td></tr>
+      <tr><td>LocalStack pinned to 4.9</td><td>2026.x images require an auth token; 4.x is the last fully-community line</td></tr>
+      <tr><td>Lambda→mock networking</td><td><code>LAMBDA_DOCKER_NETWORK=profit-net</code> puts Lambda containers on the compose network so they reach mocks by hostname</td></tr>
+    </table>
+  </div>
+</section>
+
+<section id="roadmap">
+  <h2><span class="n">11</span>Roadmap (deliberately out of v1)</h2>
+  <div class="card">
+    <ul style="margin:0; padding-left:20px; color:var(--ink-soft); font-size:13.5px; line-height:1.9">
+      <li><b>Score history &amp; trends</b> — daily snapshots to S3, margin-over-time sparklines, "is this margin eroding?"</li>
+      <li><b>MOQ price breaks</b> — tiered supplier pricing (500/1k/5k units) changing ROI per order size</li>
+      <li><b>Dimensional FBA fees</b> — fee bands by size tier, not weight alone (needs dimensions data)</li>
+      <li><b>Competition risk signal</b> — review count/rating from Keepa as a BUY dampener</li>
+      <li><b>Real Amazon UK dataset</b> — plug a Kaggle dataset into the keepa_seed override for real market prices</li>
+      <li><b>Relational mart</b> — Postgres analytical layer for SQL joins across score history</li>
+      <li><b>Saved shortlists &amp; settings editor</b> — assumptions are read-only in v1</li>
+    </ul>
+  </div>
+</section>
+
+<footer>Profitability Pipeline · LocalStack 4.9 · Terraform (tflocal) · Python 3.12 Lambdas · React + Radix · July 2026</footer>
+</main>
+</body>
+</html>
