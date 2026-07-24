@@ -8,6 +8,17 @@ resource "aws_dynamodb_table" "products" {
     type = "S"
   }
 
+  attribute {
+    name = "ean"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "ean-index"
+    hash_key        = "ean"
+    projection_type = "ALL"
+  }
+
   stream_enabled   = true
   stream_view_type = "NEW_AND_OLD_IMAGES"
 }

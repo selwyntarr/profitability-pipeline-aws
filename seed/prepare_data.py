@@ -195,7 +195,11 @@ def main() -> None:
     ensure_sample(rows)
     os.makedirs(FEEDS_DIR, exist_ok=True)
 
-    api_rows, email_rows = rows[: cfg["api"]], rows[cfg["api"] :]
+    # overlap ~5% of email rows with API EANs so the multi-supplier
+    # (same EAN, two suppliers) comparison has real cases to show
+    overlap = max(int(cfg["email"] * 0.05), 5)
+    api_rows = rows[: cfg["api"]]
+    email_rows = rows[cfg["api"] - overlap : cfg["api"] + cfg["email"] - overlap]
     feed = build_api_feed(api_rows)
     with open(os.path.join(FEEDS_DIR, "api_feed.json"), "w") as f:
         json.dump(feed, f)

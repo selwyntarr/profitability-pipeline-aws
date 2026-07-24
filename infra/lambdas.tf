@@ -55,6 +55,41 @@ resource "aws_lambda_function" "api_poller" {
   }
 }
 
+resource "aws_lambda_function" "profitability" {
+  function_name    = "profitability"
+  role             = aws_iam_role.lambda.arn
+  runtime          = "python3.12"
+  handler          = "handler.handler"
+  filename         = "${local.build_dir}/profitability.zip"
+  source_code_hash = filebase64sha256("${local.build_dir}/profitability.zip")
+  timeout          = 300
+
+  environment {
+    variables = {
+      PRODUCTS_TABLE    = aws_dynamodb_table.products.name
+      RESULTS_TABLE     = aws_dynamodb_table.profitability.name
+      KEEPA_URL         = var.keepa_url
+      SPAPI_URL         = var.spapi_url
+      NEW_BUY_TOPIC_ARN = aws_sns_topic.new_buy_alerts.arn
+    }
+  }
+}
+
+resource "aws_lambda_event_source_mapping" "products_stream" {
+  event_source_arn                   = aws_dynamodb_table.products.stream_arn
+  function_name                      = aws_lambda_function.profitability.arn
+  starting_position                  = "LATEST"
+  batch_size                         = 100
+  maximum_batching_window_in_seconds = 2
+  maximum_retry_attempts             = 2
+
+  destination_config {
+    on_failure {
+      destination_arn = aws_sqs_queue.profitability_dlq.arn
+    }
+  }
+}
+
 resource "aws_lambda_function" "ingest" {
   function_name    = "ingest"
   role             = aws_iam_role.lambda.arn
