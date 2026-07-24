@@ -17,6 +17,25 @@ services:
       timeout: 3s
       retries: 20
 
+  mock-keepa:
+    build: { context: ./mocks, args: { APP: keepa } }
+    container_name: profit-mock-keepa
+    ports: ["8100:8000"]
+    volumes: ["./data/feeds:/feeds:ro"]
+
+  mock-spapi:
+    build: { context: ./mocks, args: { APP: spapi } }
+    container_name: profit-mock-spapi
+    ports: ["8101:8000"]
+
+  supplier-api:
+    build: { context: ./mocks, args: { APP: supplier_api } }
+    container_name: profit-supplier-api
+    ports: ["8102:8000"]
+    environment:
+      - SUPPLIER_API_KEY=${SUPPLIER_API_KEY:-demo-supplier-key}
+    volumes: ["./data/feeds:/feeds:ro"]
+
 networks:
   default:
     name: profit-net
