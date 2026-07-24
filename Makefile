@@ -46,7 +46,7 @@ test-e2e:      ## End-to-end tests against running LocalStack
 
 dashboard:     ## Run dashboard API + web dev server
 	cd dashboard/web && npm run dev &
-	$(VENV)/python -m uvicorn dashboard.api.main:app --reload --port 8500
+	set -a && . ./.env && set +a && $(VENV)/python -m uvicorn dashboard.api.main:app --reload --port 8500
 
 demo: up deploy seed run-sources  ## Cold start to populated pipeline
 	@echo "Demo data flowing. Start the UI with: make dashboard"
