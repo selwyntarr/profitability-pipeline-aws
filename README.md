@@ -6,6 +6,26 @@ Event-driven AWS data pipeline, run entirely locally, that answers one question:
 Recreation of a production system that processed millions of SKUs — demonstrated
 here on LocalStack at up to 100k+ SKUs, with real product data and no AWS account.
 
+> ### ⚠️ This is a recreation, not the delivered system
+>
+> It reproduces the **architecture** — event-driven ingestion, multi-source
+> normalisation, streams, dead-letter handling, infrastructure as code — and
+> deliberately **not** the two things that were specific to the client:
+>
+> - **The profitability computation.** The client's scoring model — their cost
+>   components, thresholds, weightings and decision rules — is their commercial
+>   IP and is not reproduced here. What ships in this repo is a generic,
+>   openly-documented landed-cost model written for demonstration. It is
+>   plausible, it is fully tested, and it is not theirs.
+> - **The enrichment integrations.** Production enriched supplier data with the
+>   **Amazon Selling Partner API** (real fee estimates) and **Keepa** (price
+>   history, sales rank, demand). Both are replaced here by deterministic local
+>   mocks that return the same response shapes, so the scoring path is exercised
+>   end to end without paid credentials or a live marketplace account.
+>
+> Supplier costs are likewise synthesised rather than real. The engineering is
+> the point; the numbers are stand-ins, and are labelled as such throughout.
+
 **📋 Full project report (source of truth): [docs/report.html](docs/report.html)** —
 capabilities, architecture, profitability model, ops runbook, design decisions.
 
