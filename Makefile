@@ -24,7 +24,7 @@ run-source-api:    ## Trigger the API poller Lambda manually
 		| grep -qx None || { echo "api-poller failed" >&2; exit 1; }
 	@echo "api-poller invoked"
 
-run-source-scrape: ## Run the real scraper -> CSV -> S3
+run-source-scrape: ## Scrape the supplier website -> CSV -> S3
 	$(VENV)/python sources/scraper/scrape.py
 
 run-source-email:  ## Generate supplier emails, parse inbox -> CSV -> S3

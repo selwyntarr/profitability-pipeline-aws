@@ -1,110 +1,76 @@
-"""Real web scraper: crawls books.toscrape.com (a site explicitly built for
-scraping practice) as the 'web supplier' source, and lands CSVs in S3.
+"""Web scraper: crawls the supplier website page by page and lands its products in S3.
 
-Polite by design: sequential requests with a small delay, custom UA.
-Books have no weight; a deterministic synthetic weight is assigned per UPC
-so the cost model has something to work with (stated in the README).
+Polite by design: sequential requests with a small delay and a custom user agent.
 """
 
-import argparse
-import csv
-import io
 import os
-import re
 import sys
 import time
-from datetime import datetime, timezone
+from urllib.parse import urljoin
 
-import boto3
 import requests
 from bs4 import BeautifulSoup
 
-sys.path.insert(0, os.path.join(
-    ROOT := os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "shared"))
-sys.path.insert(0, os.path.join(ROOT, "mocks"))
-import marketsim
-from pipeline_shared.normalize import COLUMNS
+sys.path.insert(0, SOURCES := os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(SOURCES), "shared"))
+from landing import land
 
-BASE = "https://books.toscrape.com/"
-BUCKET = os.environ.get("RAW_BUCKET", "raw-supplier-data")
-ENDPOINT = os.environ.get("LOCALSTACK_URL", "http://localhost:4566")
+SITE_URL = os.environ.get("SUPPLIER_SITE_URL", "http://localhost:8103/")
 DELAY_S = 0.15
+CELLS = {"item-number", "name", "brand", "price", "weight", "order-size"}
 
 session = requests.Session()
 session.headers["User-Agent"] = "profit-pipeline-demo/1.0 (portfolio project)"
 
-PRICE_RE = re.compile(r"([\d.]+)")
 
-
-def get_soup(url: str) -> BeautifulSoup:
-    resp = session.get(url, timeout=30)
-    resp.raise_for_status()
-    time.sleep(DELAY_S)
-    return BeautifulSoup(resp.text, "html.parser")
-
-
-def scrape_detail(url: str) -> dict:
-    soup = get_soup(url)
-    table = {
-        row.th.get_text(strip=True): row.td.get_text(strip=True)
-        for row in soup.select("table.table tr")
-    }
-    title = soup.select_one("div.product_main h1").get_text(strip=True)
-    price = float(PRICE_RE.search(table.get("Price (excl. tax)", "0")).group(1))
-    upc = table.get("UPC", "")
-    return {
-        "supplier": "Books-Wholesale-UK",
-        "source": "scrape",
-        "item_number": upc,
-        "name": title,
-        "brand": "",
-        "price": price,
-        "currency": "GBP",
-        "weight_kg": marketsim.weight_kg_for(upc),
-        "order_size": 20,
-        "original_file": url,
-        "original_row": 1,
-        "needs_review": "false",
-    }
-
-
-def scrape(max_pages: int) -> list[dict]:
-    rows, page_url, page_no = [], BASE + "catalogue/page-1.html", 0
-    while page_url and page_no < max_pages:
-        soup = get_soup(page_url)
-        page_no += 1
-        for art in soup.select("article.product_pod h3 a"):
-            detail_url = BASE + "catalogue/" + art["href"].replace("../", "")
-            try:
-                rows.append(scrape_detail(detail_url))
-            except Exception as exc:
-                print(f"WARN: failed {detail_url}: {exc}")
-        nxt = soup.select_one("li.next a")
-        page_url = BASE + "catalogue/" + nxt["href"] if nxt else None
-        print(f"page {page_no}: {len(rows)} products so far")
+def read_products(soup: BeautifulSoup, file: str) -> list[dict]:
+    rows = []
+    for position, tr in enumerate(soup.select("table.products tbody tr"), 1):
+        cell = {td["class"][0]: td.get_text(strip=True) for td in tr.select("td[class]")}
+        if missing := CELLS - cell.keys():
+            raise ValueError(f"{file} row {position} has no {', '.join(sorted(missing))}")
+        rows.append({
+            "supplier": "Northgate-Web",
+            "source": "scrape",
+            "item_number": cell["item-number"],
+            "name": cell["name"],
+            "brand": cell["brand"],
+            "price": cell["price"].removeprefix("£").replace(",", ""),
+            "currency": "GBP",
+            "weight_kg": cell["weight"].removesuffix(" kg"),
+            "order_size": cell["order-size"],
+            "original_file": file,
+            "original_row": position,
+            "needs_review": "false",
+        })
     return rows
 
 
-def upload(rows: list[dict]) -> str:
-    buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=COLUMNS)
-    writer.writeheader()
-    writer.writerows(rows)
-    now = datetime.now(timezone.utc)
-    key = f"scrape/{now:%Y-%m-%d}/books_{now:%H%M%S}.csv"
-    s3 = boto3.client("s3", endpoint_url=ENDPOINT)
-    s3.put_object(Bucket=BUCKET, Key=key, Body=buf.getvalue().encode("utf-8"))
-    return key
+def scrape() -> tuple[dict[str, bytes], list[dict]]:
+    url, pages, rows = SITE_URL, {}, []
+    while url:
+        resp = session.get(url, timeout=30)
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.content, "html.parser")
+        file = f"page_{len(pages) + 1:04d}.html"
+        products = read_products(soup, file)
+        if not products:
+            raise ValueError(f"no products found on {url}")
+        pages[file] = resp.content
+        rows += products
+        print(f"page {len(pages)}: {len(rows)} products so far")
+        link = soup.select_one("a[rel=next]")
+        url = urljoin(url, link["href"]) if link else None
+        time.sleep(DELAY_S)
+    return pages, rows
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    default_pages = 10 if os.environ.get("SCALE", "demo") == "demo" else 50
-    ap.add_argument("--max-pages", type=int, default=default_pages)
-    args = ap.parse_args()
-    rows = scrape(args.max_pages)
-    key = upload(rows)
-    print(f"scraped {len(rows)} products -> s3://{BUCKET}/{key}")
+    try:
+        pages, rows = scrape()
+    except (requests.RequestException, ValueError) as exc:
+        sys.exit(f"ERROR: could not read the supplier website: {exc}\nNothing was uploaded.")
+    print(f"scraped {len(rows)} products -> {land('scrape', pages, rows)}")
 
 
 if __name__ == "__main__":
