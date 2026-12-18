@@ -41,6 +41,7 @@ Run from the worktree root. `$MAIN` is the main checkout.
 ```bash
 python3 .claude/skills/code-guard/check_diff.py
 $MAIN/.venv/bin/python -m pytest tests -q --ignore=tests/e2e
+make lint VENV=$MAIN/.venv/bin
 ```
 
 Run the comment check on staged changes before each commit, and on the whole branch before pushing: `check_diff.py origin/main...HEAD`. It must exit 0.

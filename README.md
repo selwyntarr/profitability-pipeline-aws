@@ -50,7 +50,8 @@ make dashboard       # FastAPI :8500 + web :5173  (login demo / demo123)
 ```
 
 Useful targets: `make stats` (throughput), `make redrive` (replay DLQs),
-`make test` / `make test-e2e`, `SCALE=large make seed run-sources` (100k+ mode).
+`make test` / `make test-e2e`, `make lint` (Ruff, same pinned version as CI),
+`SCALE=large make seed run-sources` (100k+ mode).
 
 ## What's inside
 
