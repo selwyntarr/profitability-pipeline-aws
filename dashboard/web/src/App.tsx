@@ -25,7 +25,9 @@ function Layout() {
     return () => clearInterval(timer)
   }, [refresh])
 
-  useEffect(() => window.scrollTo(0, 0), [pathname])
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
 
   const toReview = overview.data?.to_review ?? 0
   useEffect(() => {
