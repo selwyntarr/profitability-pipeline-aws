@@ -9,7 +9,10 @@ interface Source extends SourceCount {
 }
 
 interface Detail {
-  sample: { file: string; lines: string[] } | null
+  original: { file: string } & (
+    { kind: 'text'; lines: string[] } | { kind: 'table'; rows: string[][] } | { kind: 'page' | 'problem' }
+  ) | null
+  shared: Record<string, string> | null
   rejects: { name: string; row: string | number | null; reason: string }[]
   rejected: number
   unexplained: number
@@ -18,17 +21,50 @@ interface Detail {
 const files = (names: string[]) =>
   names.length > 2 ? `${names[0]} and ${num(names.length - 1)} more` : names.join(', ') || 'No file name'
 
+function Original({ id, original: o }: { id: string; original: NonNullable<Detail['original']> }) {
+  const [broken, setBroken] = useState('')
+  if (o.kind === 'problem' || broken === o.file) {
+    return <p>{o.file ? `${o.file} is missing or can’t be read.` : 'This row doesn’t say which file it came from.'}</p>
+  }
+  return (
+    <>
+      {o.kind === 'text' && <pre tabIndex={0} aria-label={`Part of ${o.file}`}>{o.lines.join('\n')}</pre>}
+      {o.kind === 'table' && (
+        <div className="scroll" tabIndex={0} role="group" aria-label={`Part of ${o.file}`}>
+          <table><tbody>
+            {o.rows.map((cells, i) => <tr key={i}>{cells.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}
+          </tbody></table>
+        </div>
+      )}
+      {o.kind === 'page' && (
+        <img src={`/api/sources/${encodeURIComponent(id)}/page?file=${encodeURIComponent(o.file)}`}
+             alt={`First page of ${o.file}`} onError={() => setBroken(o.file)} />
+      )}
+      <p className="soft">{o.file}</p>
+    </>
+  )
+}
+
 function SourceDetail({ id, version, refresh }: PageProps & { id: string }) {
   const { data, error } = useApi<Detail>(`/api/sources/${encodeURIComponent(id)}`, version)
   if (!data) return <div className="detail"><Status error={error} refresh={refresh} /></div>
   return (
     <div className="detail">
-      {data.sample ? (
-        <>
-          <h2>First lines of the newest file</h2>
-          <pre tabIndex={0} aria-label={`First lines of ${data.sample.file}`}>{data.sample.lines.join('\n')}</pre>
-          <p className="soft">{data.sample.file}</p>
-        </>
+      {data.original && data.shared ? (
+        <div className="pair sent">
+          <div>
+            <h2>What the supplier sent</h2>
+            <Original id={id} original={data.original} />
+          </div>
+          <div>
+            <h2>The first product in our format</h2>
+            <dl>
+              {Object.entries(data.shared).map(([name, value]) => (
+                <Fragment key={name}><dt>{name}</dt><dd>{value || '–'}</dd></Fragment>
+              ))}
+            </dl>
+          </div>
+        </div>
       ) : <p>The newest file is empty or no longer stored.</p>}
       {data.rejects.length > 0 && (
         <table>
@@ -58,10 +94,10 @@ export default function Sources({ version, refresh }: PageProps) {
   return (
     <>
       <title>Sources · Pipeline</title>
-      <h1>{data.sources.length ? 'What each supplier sent' : 'Nothing received yet'}</h1>
+      <h1>{data.sources.length === 6 ? 'Six suppliers, six formats' : data.sources.length ? 'What each supplier sent' : 'Nothing received yet'}</h1>
       <p className="lead">
         {data.sources.length
-          ? 'Open one to see its file and which rows were turned away. A row that is sent again counts once.'
+          ? 'Open a supplier to see what it sent and which rows were turned away. A row that is sent again counts once.'
           : 'Run the sources, and what each supplier sent will show up here.'}
       </p>
       {data.failed_messages > 0 && (

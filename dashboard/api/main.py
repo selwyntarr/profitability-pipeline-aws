@@ -4,8 +4,10 @@ One configured user signs in with a signed session cookie, and every data
 route needs it.
 """
 
+import csv
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -19,6 +21,8 @@ from difflib import SequenceMatcher
 from typing import Literal
 
 import boto3
+import openpyxl
+import pypdfium2
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
@@ -39,7 +43,7 @@ USER = os.environ.get("DASHBOARD_USER", "demo")
 PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "demo123")
 SECRET = os.environ.get("DASHBOARD_SECRET", "change-me-session-secret").encode()
 BUCKET = os.environ.get("RAW_BUCKET", "raw-supplier-data")
-SCANS = "originals/email_scan/"
+SAMPLE_LINES = 5
 ACCURACY_FILE = os.path.join(ROOT, "data", "reports", "accuracy.json")
 CACHE_TTL_S = 15
 MAX_REJECTS = 200
@@ -420,10 +424,15 @@ def undo(req: UndoRequest):
     return {"ok": True}
 
 
+def _original_key(source: str, row: dict) -> str | None:
+    """Return the S3 key of the original a row came from, if it is one of its source's originals."""
+    key = row.get("original_file") or ""
+    return key if key.startswith(f"originals/{source}/") and ".." not in key.split("/") else None
+
+
 def _scan_key(item: dict) -> str | None:
-    key = item.get("original_file") or ""
-    is_scan = item.get("source") == "email_scan" and key.startswith(SCANS) and key.lower().endswith(".pdf")
-    return key if is_scan and ".." not in key.split("/") else None
+    key = item.get("source") == "email_scan" and _original_key("email_scan", item)
+    return key if key and key.lower().endswith(".pdf") else None
 
 
 @app.get("/api/scan", dependencies=[Depends(require_auth)])
@@ -454,15 +463,73 @@ def sources():
     return {"sources": found, "failed_messages": failed}
 
 
+def _first_row(source: str) -> dict | None:
+    """Return the first row of the newest file from a source, in the shared format."""
+    runs = [r for r in _latest_runs() if r["source"] == source]
+    if not runs:
+        return None
+    text = _s3_text(max(runs, key=lambda r: r["finished_at"])["key"], Range="bytes=0-9999") or ""
+    try:
+        return next(csv.DictReader(io.StringIO(text, newline="")), None)
+    except csv.Error:
+        return None
+
+
+def _original_sample(source: str, row: dict) -> dict:
+    """Show the start of the file a row came from, as the supplier wrote it."""
+    key = _original_key(source, row)
+    content = key and _s3_bytes(key)
+    if not content:
+        return {"kind": "problem", "file": os.path.basename(row.get("original_file") or "")}
+    sample = {"file": os.path.basename(key)}
+    extension = os.path.splitext(key)[1].lower()
+    try:
+        if extension == ".pdf":
+            return {**sample, "kind": "page"}
+        if extension == ".xlsx":
+            sheet = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True).worksheets[0]
+            rows = sheet.iter_rows(max_row=SAMPLE_LINES, values_only=True)
+            return {**sample, "kind": "table",
+                    "rows": [["" if cell is None else str(cell) for cell in cells[:8]] for cells in rows]}
+        text = content.decode("utf-8-sig")
+        if extension == ".json":
+            item = json.loads(text)["items"][int(row["original_row"]) - 1]
+            text = json.dumps(item, indent=2, ensure_ascii=False)
+            return {**sample, "kind": "text", "lines": text.splitlines()}
+        lines = text.splitlines()
+        first = next(i for i, line in enumerate(lines) if row["item_number"] in line)
+        start = max(0, first - 2)
+        return {**sample, "kind": "text", "lines": lines[start:start + SAMPLE_LINES]}
+    except Exception as exc:
+        print(f"original sample error in {key}: {exc!r}")
+        return {**sample, "kind": "problem"}
+
+
+_pdf_lock = threading.Lock()
+
+
+@app.get("/api/sources/{source}/page", dependencies=[Depends(require_auth)])
+def first_page(source: str):
+    """Draw the first page of the PDF that a source sent last."""
+    key = _original_key(source, _first_row(source) or {})
+    content = key and key.lower().endswith(".pdf") and _s3_bytes(key)
+    if not content:
+        raise HTTPException(404, "There is no PDF from this supplier.")
+    image = io.BytesIO()
+    try:
+        with _pdf_lock, pypdfium2.PdfDocument(content) as pdf:
+            pdf[0].render(scale=1.5).to_pil().save(image, "PNG")
+    except pypdfium2.PdfiumError as exc:
+        print(f"page image error in {key}: {exc!r}")
+        raise HTTPException(422, "This PDF can't be shown.") from None
+    return Response(image.getvalue(), media_type="image/png")
+
+
 @app.get("/api/sources/{source}", dependencies=[Depends(require_auth)])
 def source_detail(source: str):
     runs = sorted((r for r in _latest_runs() if r["source"] == source),
                   key=lambda r: r["finished_at"], reverse=True)
-    sample, rejects, missing = None, [], 0
-    if runs:
-        text = _s3_text(runs[0]["key"], Range="bytes=0-1999")
-        if text:
-            sample = {"file": runs[0]["key"], "lines": text.splitlines()[:4]}
+    shared, rejects, missing = _first_row(source), [], 0
     for run in runs:
         if not run["rejected"]:
             continue
@@ -475,7 +542,7 @@ def source_detail(source: str):
             row = reject["row"]
             rejects.append({"name": row.get("name") or row.get("item_number") or "Unnamed row",
                             "row": row.get("original_row"), "reason": reject["reason"]})
-    return {"sample": sample, "rejects": rejects[:MAX_REJECTS],
+    return {"original": shared and _original_sample(source, shared), "shared": shared, "rejects": rejects[:MAX_REJECTS],
             "rejected": len(rejects) + missing, "unexplained": missing}
 
 

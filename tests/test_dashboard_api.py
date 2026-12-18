@@ -3,12 +3,14 @@ import io
 import json
 from decimal import Decimal
 
+import openpyxl
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from dashboard.api import main
+from pipeline_shared.normalize import COLUMNS
 
 
 class FakeTable:
@@ -411,13 +413,11 @@ def test_differing_characters_are_marked():
 
 def test_rejected_rows_are_explained(client):
     key = "email/2026-01-01/101010_list.csv"
-    main.s3[key] = "name,price\nGadget,4\n"
     main.s3[f"rejected/{key.replace('/', '_')}.jsonl"] = "\n".join(json.dumps(r) for r in [
         {"source": "email", "reason": "missing price", "row": {"name": "Widget", "original_row": "7"}},
         {"source": "email", "reason": "missing name", "row": {}},
     ])
     body = client.get("/api/sources/email").json()
-    assert body["sample"]["lines"] == ["name,price", "Gadget,4"]
     assert body["rejects"] == [
         {"name": "Widget", "row": "7", "reason": "missing price"},
         {"name": "Unnamed row", "row": None, "reason": "missing name"},
@@ -433,6 +433,96 @@ def test_rejected_rows_are_explained(client):
 def test_a_stored_file_is_shown_by_its_name(client, tables, original, shown):
     tables["products"].put_item(product(1, original_file=original))
     assert client.get("/api/products").json()["items"][0]["original_file"] == shown
+
+
+def land(tables, source, name, content, original_row=1, key=None):
+    """Store an original and the shared file made from it, as the sources do."""
+    key = key or f"originals/{source}/2026-01-01/101010_{name}"
+    main.s3[key] = content
+    row = ["Acme", source, "A-1", "Gadget", "", "1404.5", "EUR", "0.5", "10", key, str(original_row), "false"]
+    landed = f"{source}/2026-01-01/offers_101010.csv"
+    main.s3[landed] = f"{','.join(COLUMNS)}\n{','.join(row)}\n"
+    tables["runs"].put_item(run(landed, 1, 0, "2026-01-03T00:00:00+00:00"))
+    return dict(zip(COLUMNS, row))
+
+
+def excel(*rows):
+    workbook = openpyxl.Workbook()
+    for row in rows:
+        workbook.active.append(row)
+    buf = io.BytesIO()
+    workbook.save(buf)
+    return buf.getvalue()
+
+
+def pdf():
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("L", (60, 40), 200).save(buf, "PDF")
+    return buf.getvalue()
+
+
+HTML = ["<h1>Prices</h1>", "<thead></thead>", "<tbody>", "<tr><td>A-1</td><td><b>1</b></td></tr>",
+        "<tr><td>A-2</td></tr>", "<tr><td>A-3</td></tr>", "</tbody>"]
+DROP = ["item_number;name;price", "A-1;Gadget;1.404,50", "A-2;Lamp;3,00"]
+
+
+@pytest.mark.parametrize("source, name, content, row, expected", [
+    ("scrape", "page_0001.html", "\n".join(HTML), 1, {"kind": "text", "lines": HTML[1:6]}),
+    ("file_drop", "offers.csv", "\n".join(DROP), 1, {"kind": "text", "lines": DROP}),
+    ("api", "page_0001.json", json.dumps({"items": [{"item_number": "A-0"}, {"item_number": "A-1"}]}), 2,
+     {"kind": "text", "lines": ["{", '  "item_number": "A-1"', "}"]}),
+    ("email", "list.xlsx", excel(["Prices"], ["Item no.", "Price"], ["A-1", "£1,404.50"]), 3,
+     {"kind": "table", "rows": [["Prices", ""], ["Item no.", "Price"], ["A-1", "£1,404.50"]]}),
+    ("email_pdf", "list.pdf", pdf(), 1, {"kind": "page"}),
+    ("email_scan", "Scan.PDF", pdf(), 1, {"kind": "page"}),
+])
+def test_a_source_shows_its_original_and_the_same_product_in_the_shared_format(
+        client, tables, source, name, content, row, expected):
+    shared = land(tables, source, name, content, row)
+    body = client.get(f"/api/sources/{source}").json()
+    assert body["original"] == {"file": f"101010_{name}", **expected}
+    assert body["shared"] == shared
+    page = client.get(f"/api/sources/{source}/page")
+    if expected["kind"] == "page":
+        assert (page.status_code, page.headers["content-type"]) == (200, "image/png")
+        assert page.content.startswith(b"\x89PNG")
+    else:
+        assert page.status_code == 404
+
+
+@pytest.mark.parametrize("source, name, content", [
+    ("scrape", "page.html", ""), ("scrape", "page.html", "no such item"), ("scrape", "page.html", b"\xff\xfeA-1"),
+    ("api", "page.json", "{"), ("api", "page.json", '{"items": []}'), ("email", "list.xlsx", b"broken"),
+])
+def test_an_unreadable_original_is_a_message_and_the_rest_still_shows(client, tables, source, name, content):
+    shared = land(tables, source, name, content)
+    response = client.get(f"/api/sources/{source}")
+    assert response.status_code == 200
+    assert response.json()["original"] == {"file": f"101010_{name}", "kind": "problem"}
+    assert response.json()["shared"] == shared
+
+
+def test_a_broken_pdf_gives_a_reason(client, tables):
+    land(tables, "email_pdf", "list.pdf", b"%PDF broken")
+    response = client.get("/api/sources/email_pdf/page")
+    assert (response.status_code, response.json()["detail"]) == (422, "This PDF can't be shown.")
+
+
+@pytest.mark.parametrize("key", [
+    "originals/emails/abc.pdf", "originals/email_scan/../emails/abc.pdf", "originals/email/list.pdf",
+    "catalogue/list.pdf", "rejected/list.pdf", "/etc/list.pdf"])
+def test_only_a_sources_own_originals_are_read(client, tables, key):
+    land(tables, "email_scan", "", pdf(), key=key)
+    assert client.get("/api/sources/email_scan").json()["original"]["kind"] == "problem"
+    assert client.get("/api/sources/email_scan/page").status_code == 404
+
+
+def test_a_source_that_sent_nothing_has_no_sample(client):
+    body = client.get("/api/sources/api").json()
+    assert (body["original"], body["shared"]) == (None, None)
+    assert client.get("/api/sources/api/page").status_code == 404
 
 
 def test_a_missing_reject_file_is_reported(client):
