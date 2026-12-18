@@ -31,7 +31,7 @@ capabilities, architecture, profitability model, ops runbook, design decisions.
 
 ```
 supplier website (scraper) ──┐
-email (.eml attachments) ────┤
+email (Excel, PDF lists) ────┤
 supplier API (EventBridge) ──┼─► S3 raw ─► ingest λ ─► DynamoDB products
 file drop (semicolon CSV) ───┘                             │ stream
                                 mock Keepa + Seller API ◄─ profitability λ ─► SNS new-BUY
@@ -52,11 +52,12 @@ make dashboard       # FastAPI :8500 + web :5173  (login demo / demo123)
 
 Useful targets: `make stats` (throughput), `make redrive` (replay DLQs),
 `make test` / `make test-e2e`, `make lint` (Ruff, same pinned version as CI),
-and [one command per source](#website-api-and-file-drop).
+and one command per source: [website, API and file drop](#website-api-and-file-drop),
+and [emails](#supplier-emails).
 
 ## What's inside
 
-- **4 sources, one [shared CSV format](#shared-supplier-format)** → one canonical
+- **5 sources, one [shared CSV format](#shared-supplier-format)** → one canonical
   record (FX→GBP, rejects quarantined to S3 with reasons)
 - **Real products**: the [Abt-Buy benchmark](#data); supplier costs
   are synthesized from retail (stated openly — open datasets don't carry supplier costs)
@@ -97,9 +98,8 @@ same files. The dataset has no barcodes, so the offers have none.
 | `api` | Bluewave-Global | USD |
 | `file_drop` | Lindenhof-Handel | EUR |
 
-Today the pipeline runs the website, API, file drop and email suppliers, with the
-email price list as a CSV attachment. The other suppliers' offers are ready for
-sources that don't exist yet. 30 products are sold by two to six
+Today the pipeline runs every supplier except `email_scan`, whose scans it can't read
+yet. 30 products are sold by two to six
 suppliers at different prices, and the Nikon SB600 flash is sold by all six.
 
 | File under `data/` | Contents |
@@ -108,7 +108,7 @@ suppliers at different prices, and the Nikon SB600 flash is sold by all six.
 | `shop_catalogue.csv` | The shop's products, from Buy.csv: `shop_id`, `name`, `brand`, `description`, `price`, `currency`. Price and currency are blank when the dataset has no price |
 | `practice/` | `offers.csv`, `shop_catalogue.csv` and `answers.csv` for 60% of products |
 | `final_test/` | The same three files for the other 40% |
-| `feeds/` | What the supplier API, email and Keepa mocks read |
+| `feeds/` | What the supplier API and Keepa mocks read |
 
 A product, its shop matches and all its offers are in one part only. `answers.csv`
 has `supplier`, `item_number`, `product_id` (the same for every supplier's offer of
@@ -135,8 +135,8 @@ rejects a bad row with a reason while the other rows go through.
 | `currency` | A code listed in `config/fx_rates.yml` |
 | `weight_kg` | Unit weight in kilograms |
 | `order_size` | Smallest order, as a whole number of units |
-| `original_file` | File, page or feed the row came from. The website, API and file drop give its S3 key |
-| `original_row` | Position in that file, counting the first product as 1 |
+| `original_file` | File, page or feed the row came from. Every source gives its S3 key |
+| `original_row` | Position in that file, counting the first product as 1. For an Excel list, the row in the sheet |
 | `needs_review` | `true` if a person should check a value, otherwise `false` |
 
 Only `brand` may be blank. If a file has the same supplier and item number twice, the
@@ -156,7 +156,7 @@ them with the email supplier, or run one at a time:
 | `make run-source-file-drop` | `data/drop/lindenhof_offers.csv`, separated by semicolons, with prices like `1.234,50` | One made-up product, `LDH-9999`, is sent twice. It counts once and the repeat is rejected |
 
 Each supplier's own file is kept in S3 as it arrived, under `originals/<source>/<date>/`.
-Only `api/`, `email/`, `file_drop/` and `scrape/` start the ingest Lambda, so storing an
+Only `api/`, `email/`, `email_pdf/`, `file_drop/` and `scrape/` start the ingest Lambda, so storing an
 original doesn't. The originals are uploaded first and the shared CSV last.
 
 The poller tries each page up to three times when the API is down, slow, rate limited or
@@ -168,6 +168,41 @@ whole if any price, weight or order size uses a decimal point, because `1.234` c
 mean two different numbers. To try your own file, run
 `.venv/bin/python sources/file_drop/read_drop.py <path>`.
 
+## Supplier emails
+
+`make run-source-email` sends four made-up emails to a local test inbox, then reads
+every email there that it hasn't handled yet. The inbox is
+[Mailpit](https://mailpit.axllent.org), which `make up` starts: see the emails at
+<http://localhost:8025>. It only listens on this computer and doesn't pass any email on.
+
+| Email | What happens |
+|---|---|
+| "Excel price list" from Harbour Trading | An `.xlsx` with a title above the headings and prices as text, such as `£1,234.50`. Lands as source `email` |
+| "PDF price list" from Castle Supplies | A PDF with one table over several pages and the headings repeated. Lands as source `email_pdf` |
+| "Corrected price list" from Harbour Trading | The attachment is cut in half on purpose, so it is skipped |
+| "Visit our stand" from a trade fair | Not from a supplier, so it is skipped |
+
+- **What is kept:** each list that was read goes under `originals/<source>/<date>/`, like the
+  other sources. Each whole email goes to `originals/emails/<id>.eml`, with a record beside it
+  in `<id>.json` of the files read and what was skipped, with the reason. A skipped
+  attachment is only kept inside its email.
+- **Same email twice:** an email is recognised by its Message-ID. One with a record is never
+  read again. Sending the demo again only makes new emails if the offers have changed.
+- **If it stops half-way:** nothing is uploaded if the inbox can't be read. If S3 fails,
+  run it again. An email with no record is read and uploaded again, which updates the same
+  products instead of adding more.
+- **Rows:** a row with a missing or unreadable price still goes to ingest, which rejects it
+  with a reason. Runs of spaces in a PDF's product names become one space.
+- **Newest wins:** if several new emails list the same item, the newest email's row is kept and
+  the others are rejected as repeats.
+- **Formats:** only known suppliers' addresses are read, from `SUPPLIERS` in
+  `sources/email_ingest/parse_inbox.py`. A list needs the headings Item no., Description,
+  Brand, Unit price, Weight kg and Minimum order, and a PDF table needs visible lines. A PDF
+  with a page that is only an image is recorded as a scan waiting for a reader, and skipped.
+
+Mailpit is pinned to v1.35.1, with its check for new versions turned off. It keeps emails
+until its container is removed or restarted.
+
 ## Layout
 
 | Path | |
@@ -176,7 +211,7 @@ mean two different numbers. To try your own file, run
 | `lambdas/` | api_poller, ingest, profitability |
 | `shared/pipeline_shared/` | shared-format parser, FX, profitability math (pure, tested) |
 | `mocks/` | Keepa, Seller API, supplier API, supplier website (FastAPI, deterministic) |
-| `sources/` | scraper, file drop and email inbox tooling |
+| `sources/` | scraper, file drop, email and scan tooling |
 | `seed/` | dataset download and preparation |
 | `dashboard/` | FastAPI API + React/Radix web app |
 | `docs/report.html` | **the full project report** |
