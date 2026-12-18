@@ -10,6 +10,7 @@ publishes to the new-buy-alerts SNS topic.
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -95,14 +96,15 @@ def score_product(product: dict) -> dict | None:
     offers.sort(key=landed)
     best = offers[0]
 
-    market = _get_json(f"{KEEPA_URL}/product?ean={ident}")
+    query = urllib.parse.urlencode({"ean": ident})
+    market = _get_json(f"{KEEPA_URL}/product?{query}")
     fees = restricted = None
     if market:
         fees = _post_json(f"{SPAPI_URL}/products/fees/v0/feesEstimate", {
             "ident": ident, "price_gbp": market["price_gbp"],
             "weight_kg": best["weight_kg"],
         })
-        gating = _get_json(f"{SPAPI_URL}/listings/restrictions?ean={ident}")
+        gating = _get_json(f"{SPAPI_URL}/listings/restrictions?{query}")
         restricted = bool(gating and gating["restricted"])
 
     scored = profitability.score(best, market, fees, bool(restricted))
