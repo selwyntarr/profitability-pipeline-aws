@@ -94,6 +94,9 @@ fully-community line: 2026.x images require an auth token.
 - **Matching** isn't connected yet, so rows show as "Not matched yet".
 - **Decisions** are saved in the `decisions` table with the ones they replaced, so Undo can
   restore them. The pipeline doesn't act on them yet, so verdicts don't change.
+  A decision has to answer what the row asks: Same, Different or Not sure for a match, a
+  price or Not sure for a price. It can be changed while the row is waiting for review.
+  After that it can only be undone.
 - **Scans** are shown from `data/scans/<original_file>` when the file exists.
 - **Accuracy** reads `data/reports/accuracy.json`. A part that is missing shows "Not measured yet":
 

@@ -52,6 +52,7 @@ SOURCES = {
     "file_drop": "File drop",
 }
 VERDICTS = ("BUY", "WATCH", "SKIP", "NO_DATA")
+ANSWERS = {"match": ("same", "different"), "price": ("price",)}
 
 app = FastAPI(title="profitability-dashboard-api")
 app.add_middleware(
@@ -236,8 +237,8 @@ def _rows() -> list[dict]:
 
 def _is_open(row: dict) -> bool:
     """Whether a row still needs a person, given the decision saved for it."""
-    answers = {"price": ("price",), "match": ("same", "different"), None: ()}[row["question"]]
-    return row["question"] is not None and (row["decision"] or {}).get("decision") not in answers
+    question = row["question"]
+    return question is not None and (row["decision"] or {}).get("decision") not in ANSWERS[question]
 
 
 def _latest_runs() -> list[dict]:
@@ -344,8 +345,15 @@ def decide(req: DecisionRequest):
     if (req.decision == "price") != (req.price_gbp is not None):
         raise HTTPException(422, "price_gbp: send a price with a price decision, and only then")
     key = {"product_id": req.product_id}
-    if not any(r["product_id"] == req.product_id for r in _rows()):
+    row = next((r for r in _rows() if r["product_id"] == req.product_id), None)
+    if not row:
         raise HTTPException(404, f"There is no product {req.product_id!r}. Nothing was saved.")
+    if not row["question"]:
+        raise HTTPException(422, "decision: this product isn't waiting for review. Nothing was saved.")
+    allowed = (*ANSWERS[row["question"]], "not_sure")
+    if req.decision not in allowed:
+        raise HTTPException(422, f"decision: this product needs a {row['question']} decision, "
+                                 f"which is one of: {', '.join(allowed)}. Nothing was saved.")
     choice = {"decision": req.decision}
     if req.price_gbp is not None:
         choice["price_gbp"] = Decimal(str(req.price_gbp))

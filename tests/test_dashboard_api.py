@@ -231,11 +231,6 @@ def test_a_decision_leaves_the_queue_but_not_the_waiting_count(client):
     assert sum(f["count"] for f in overview["flow"] if f["end"] == "WAITING") == 3
 
 
-def test_a_match_answer_does_not_settle_a_price_question(client):
-    decide(client, "same", 6)
-    assert "6" in [r["item_number"] for r in client.get("/api/review").json()["items"]]
-
-
 @pytest.mark.parametrize("body", [
     {"decision": "maybe"},
     {"decision": None},
@@ -250,7 +245,8 @@ def test_a_match_answer_does_not_settle_a_price_question(client):
     {"decision": "same", "price_gbp": 4.9},
 ])
 def test_bad_decision_is_refused_and_nothing_is_saved(client, tables, body):
-    response = client.post("/api/decisions", json={"product_id": "Acme#5", **body})
+    number = 6 if body.get("decision") == "price" else 5
+    response = client.post("/api/decisions", json={"product_id": f"Acme#{number}", **body})
     assert response.status_code == 422
     assert isinstance(response.json()["detail"], str)
     assert tables["decisions"].items == {}
@@ -258,10 +254,54 @@ def test_bad_decision_is_refused_and_nothing_is_saved(client, tables, body):
 
 @pytest.mark.parametrize("price", ["NaN", "Infinity"])
 def test_a_price_that_is_not_finite_is_refused(client, tables, price):
-    body = f'{{"product_id": "Acme#5", "decision": "price", "price_gbp": {price}}}'
+    body = f'{{"product_id": "Acme#6", "decision": "price", "price_gbp": {price}}}'
     response = client.post("/api/decisions", content=body, headers={"content-type": "application/json"})
     assert response.status_code == 422
     assert tables["decisions"].items == {}
+
+
+DECISIONS = {"same": {}, "different": {}, "not_sure": {}, "price": {"price_gbp": 4.9}}
+MATCH, PRICE, SCORED, NO_MATCH, NOT_MATCHED_YET = 5, 6, 1, 7, 8
+ALLOWED = {MATCH: {"same", "different", "not_sure"}, PRICE: {"price", "not_sure"}}
+
+
+@pytest.mark.parametrize("decision", DECISIONS)
+@pytest.mark.parametrize("number", [MATCH, PRICE, SCORED, NO_MATCH, NOT_MATCHED_YET])
+def test_a_decision_must_answer_the_question_the_row_asks(client, tables, number, decision):
+    response = decide(client, decision, number, **DECISIONS[decision])
+    if decision in ALLOWED.get(number, ()):
+        assert response.is_success
+        assert saved(tables, number)[0] == decision
+    else:
+        assert response.status_code == 422
+        assert "Nothing was saved" in response.json()["detail"]
+        assert tables["decisions"].items == {}
+
+
+@pytest.mark.parametrize("number, first, second", [
+    (number, first, second) for number, allowed in ALLOWED.items()
+    for first in sorted(allowed) for second in DECISIONS if first != second])
+def test_changing_your_mind_must_also_answer_the_question(client, tables, number, first, second):
+    decide(client, first, number, **DECISIONS[first])
+    before = copy.deepcopy(tables["decisions"].items)
+    response = decide(client, second, number, **DECISIONS[second])
+    if second in ALLOWED[number]:
+        assert response.is_success
+        assert saved(tables, number)[0] == second
+        undo(client, number)
+    else:
+        assert response.status_code == 422
+    assert tables["decisions"].items == before
+
+
+def test_a_decision_the_pipeline_has_used_can_only_be_undone(client, tables):
+    decide(client, "same")
+    tables["profitability"].put_item(result(5, "BUY", outcome="matched", shop_product=SHOP))
+    main._cache.clear()
+    assert decide(client, "different").status_code == 422
+    assert saved(tables) == ("same", None)
+    assert undo(client).is_success
+    assert saved(tables) is None
 
 
 def test_unknown_product_is_refused_and_nothing_is_saved(client, tables):
