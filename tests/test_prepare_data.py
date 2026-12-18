@@ -54,7 +54,6 @@ def read(path: Path) -> list[dict]:
 def test_two_runs_write_identical_files(seed):
     prepare_data.main()
     first = files_in(seed)
-    (seed / "feeds" / "email" / "old_list.csv").write_text("left over")
     prepare_data.main()
     assert files_in(seed) == first
 

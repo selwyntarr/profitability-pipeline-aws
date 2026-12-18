@@ -28,7 +28,7 @@ run-source-api:    ## Trigger the API poller Lambda manually
 run-source-scrape: ## Scrape the supplier website -> CSV -> S3
 	$(VENV)/python sources/scraper/scrape.py
 
-run-source-email:  ## Generate supplier emails, parse inbox -> CSV -> S3
+run-source-email:  ## Send supplier emails to the test inbox, read them -> CSV -> S3
 	$(VENV)/python sources/email_ingest/generate_emails.py
 	$(VENV)/python sources/email_ingest/parse_inbox.py
 

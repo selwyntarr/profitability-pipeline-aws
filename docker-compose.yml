@@ -42,6 +42,13 @@ services:
     ports: ["8103:8000"]
     volumes: ["./data/offers:/offers:ro"]
 
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    container_name: profit-mailpit
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+    environment:
+      - MP_DISABLE_VERSION_CHECK=true
+
 networks:
   default:
     name: profit-net

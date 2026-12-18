@@ -7,7 +7,7 @@ resource "aws_s3_bucket_notification" "raw" {
   bucket = aws_s3_bucket.raw.id
 
   dynamic "lambda_function" {
-    for_each = toset(["api/", "email/", "file_drop/", "scrape/"])
+    for_each = toset(["api/", "email/", "email_pdf/", "file_drop/", "scrape/"])
     content {
       lambda_function_arn = aws_lambda_function.ingest.arn
       events              = ["s3:ObjectCreated:*"]
