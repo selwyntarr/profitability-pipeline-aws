@@ -1,7 +1,6 @@
 SHELL := /bin/bash
 VENV := .venv/bin
 export AWS_DEFAULT_REGION ?= eu-west-2
-SCALE ?= demo
 
 .PHONY: up down deploy seed run-sources run-source-api run-source-scrape run-source-email \
         demo stats test lint redrive dashboard folio clean
@@ -17,17 +16,19 @@ down:          ## Stop everything
 deploy:        ## Apply Terraform to LocalStack
 	cd infra && ../$(VENV)/tflocal init -input=false >/dev/null && ../$(VENV)/tflocal apply -auto-approve
 
-seed:          ## Prepare datasets and mock seeds (SCALE=demo|large)
-	$(VENV)/python seed/prepare_data.py --scale $(SCALE)
+seed:          ## Prepare datasets and mock seeds
+	$(VENV)/python seed/prepare_data.py
 
 run-source-api:    ## Trigger the API poller Lambda manually
-	$(VENV)/awslocal lambda invoke --function-name api-poller --payload '{}' /dev/null >/dev/null && echo "api-poller invoked"
+	@$(VENV)/awslocal lambda invoke --function-name api-poller --payload '{}' --query FunctionError --output text /dev/null \
+		| grep -qx None || { echo "api-poller failed" >&2; exit 1; }
+	@echo "api-poller invoked"
 
 run-source-scrape: ## Run the real scraper -> CSV -> S3
 	$(VENV)/python sources/scraper/scrape.py
 
 run-source-email:  ## Generate supplier emails, parse inbox -> CSV -> S3
-	$(VENV)/python sources/email_ingest/generate_emails.py --scale $(SCALE)
+	$(VENV)/python sources/email_ingest/generate_emails.py
 	$(VENV)/python sources/email_ingest/parse_inbox.py
 
 run-sources: run-source-api run-source-scrape run-source-email  ## Fire all three sources
@@ -58,8 +59,8 @@ dashboard:     ## Run dashboard API + web dev server
 folio:         ## Run the local ticket planner (http://127.0.0.1:8772)
 	cd folio && python3 server.py
 
-demo: up deploy seed run-sources  ## Cold start to populated pipeline
+demo: seed up deploy run-sources  ## Cold start to populated pipeline
 	@echo "Demo data flowing. Start the UI with: make dashboard"
 
 clean: down
-	rm -rf data/raw data/feeds inbox infra/.terraform infra/terraform.tfstate*
+	rm -rf data inbox infra/.terraform infra/terraform.tfstate*
