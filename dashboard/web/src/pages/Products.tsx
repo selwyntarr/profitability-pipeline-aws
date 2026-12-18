@@ -1,151 +1,205 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import * as Select from '@radix-ui/react-select'
-import * as Slider from '@radix-ui/react-slider'
-import * as Switch from '@radix-ui/react-switch'
-import * as ToggleGroup from '@radix-ui/react-toggle-group'
-import { api, gbp, num, pct, type Product } from '../api'
-import VerdictBadge from '../components/VerdictBadge'
-import ProductDrawer from '../components/ProductDrawer'
+import { Fragment, memo, useDeferredValue, useMemo, useState } from 'react'
+import * as Menu from '@radix-ui/react-dropdown-menu'
+import { gbp, num, pct, plural, PROVENANCE, useApi, type PageProps, type Product, type SourceCount } from '../api'
+import ProductPanel from '../components/ProductPanel'
+import Status from '../components/Status'
+import Verdict from '../components/Verdict'
+import { COLUMNS, END_ORDER, VIEWS, visibleProducts, type Column, type GridState } from '../grid'
 
-interface Page { total: number; page: number; page_size: number; items: Product[] }
+const ICONS = { text: 'A', tag: '◉', money: '£', percent: '%' }
 
-const COLUMNS: [string, string][] = [
-  ['name', 'Product'], ['source', 'Source'], ['unit_cost_gbp', 'Cost £'],
-  ['amazon_price_gbp', 'Price £'], ['margin_pct', 'Margin'], ['roi_pct', 'ROI'],
-  ['est_monthly_sales', 'Est/mo'], ['est_monthly_profit_gbp', 'Profit £/mo'], ['verdict', 'Verdict'],
-]
+interface Props extends PageProps {
+  grid: GridState
+  setGrid: React.Dispatch<React.SetStateAction<GridState>>
+}
 
-export default function Products() {
-  const [params, setParams] = useSearchParams()
-  const [data, setData] = useState<Page | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
+function SourceTag({ id, sources }: { id: string; sources: SourceCount[] }) {
+  const index = sources.findIndex((s) => s.id === id)
+  return <span className={`v t${index % 6}`}>{sources[index]?.label ?? id}</span>
+}
 
-  const q = params.get('q') ?? ''
-  const verdicts = params.getAll('verdict')
-  const source = params.get('source') ?? 'all'
-  const marginMin = Number(params.get('margin_min') ?? '')
-  const includeRestricted = params.get('include_restricted') !== 'false'
-  const sort = params.get('sort') ?? 'margin_pct'
-  const order = params.get('order') ?? 'desc'
-  const page = Number(params.get('page') ?? '1')
+function cell(p: Product, column: Column, sources: SourceCount[]) {
+  if (column.key === 'end') return <Verdict end={p.end} />
+  if (column.key === 'source') return <SourceTag id={p.source} sources={sources} />
+  if (column.key === 'shop' && p.stage === 'not_matched_yet') return <span className="soft">Not matched yet</span>
+  const value = column.value(p)
+  if (typeof value !== 'number') return value
+  return column.kind === 'percent' ? pct(value) : gbp(value)
+}
 
-  const set = (updates: Record<string, string | string[] | null>) => {
-    const next = new URLSearchParams(params)
-    if (!('page' in updates)) next.set('page', '1')
-    for (const [k, v] of Object.entries(updates)) {
-      next.delete(k)
-      if (v == null || v === '' || (Array.isArray(v) && !v.length)) continue
-      if (Array.isArray(v)) v.forEach((x) => next.append(k, x))
-      else next.set(k, v)
+const cellClass = (c: Column) =>
+  ({ name: 'pin', shop: 'shop' })[c.key] ?? (c.kind === 'money' || c.kind === 'percent' ? 'r' : undefined)
+
+const Row = memo(function Row({ product: p, number, columns, sources, onOpen }: {
+  product: Product; number: number; columns: Column[]; sources: SourceCount[]; onOpen: (id: string) => void
+}) {
+  return (
+    <tr data-id={p.product_id}>
+      <td className="num">
+        <button tabIndex={-1} aria-label={`Open ${p.name}`} onClick={() => onOpen(p.product_id)}>
+          <span>{num(number)}</span><b aria-hidden="true">⤢</b>
+        </button>
+      </td>
+      {columns.map((c) => (
+        <td key={c.key} tabIndex={number === 1 && c.key === 'name' ? 0 : -1} className={cellClass(c)}
+            title={c.key === 'name' || c.key === 'shop' ? String(c.value(p) ?? '') : undefined}>
+          {cell(p, c, sources)}
+        </td>
+      ))}
+    </tr>
+  )
+})
+
+function moveTo(from: HTMLTableCellElement, key: string) {
+  const row = from.parentElement as HTMLTableRowElement
+  if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    return row.cells[from.cellIndex + (key === 'ArrowLeft' ? -1 : 1)]
+  }
+  const rows = [...row.parentElement!.querySelectorAll<HTMLTableRowElement>('tr[data-id]')]
+  return rows[rows.indexOf(row) + (key === 'ArrowUp' ? -1 : 1)]?.cells[from.cellIndex]
+}
+
+export default function Products({ version, refresh, grid: g, setGrid }: Props) {
+  const { data, error } = useApi<{ items: Product[]; sources: SourceCount[] }>('/api/products', version)
+  const [open, setOpen] = useState('')
+  const query = useDeferredValue(g.query)
+  const set = (change: Partial<GridState>) => setGrid((old) => ({ ...old, ...change }))
+  const columns = useMemo(() => COLUMNS.filter((c) => !g.hidden.includes(c.key)), [g.hidden])
+  const shown = useMemo(() => visibleProducts(data?.items ?? [], g, query), [data, g, query])
+
+  if (!data) return <Status error={error} refresh={refresh} />
+
+  const { group } = g
+  const keys: string[] = { '': [], end: END_ORDER, source: data.sources.map((s) => s.id) }[group]
+  const groups = group
+    ? keys.map((key) => ({ key, rows: shown.filter((p) => p[group] === key) })).filter((x) => x.rows.length)
+    : [{ key: '', rows: shown }]
+  const priced = shown.filter((p) => p.profit != null && p.margin != null)
+  const average = (key: 'profit' | 'margin') => priced.reduce((sum, p) => sum + p[key]!, 0) / priced.length
+
+  const sortBy = (c: Column) => set(g.sort === c.key
+    ? { direction: g.direction === 1 ? -1 : 1 }
+    : { sort: c.key, direction: c.kind === 'text' || c.kind === 'tag' ? 1 : -1 })
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const from = e.target as HTMLElement
+    if (!(from instanceof HTMLTableCellElement)) return
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      setOpen(from.parentElement!.dataset.id!)
+    } else if (e.key.startsWith('Arrow')) {
+      e.preventDefault()
+      const to = moveTo(from, e.key)
+      if (to?.hasAttribute('tabindex')) to.focus()
     }
-    setParams(next, { replace: true })
   }
 
-  const query = useMemo(() => {
-    const qs = new URLSearchParams()
-    if (q) qs.set('q', q)
-    verdicts.forEach((v) => qs.append('verdict', v))
-    if (source !== 'all') qs.append('source', source)
-    if (!Number.isNaN(marginMin) && params.get('margin_min')) qs.set('margin_min', String(marginMin / 100))
-    if (!includeRestricted) qs.set('include_restricted', 'false')
-    qs.set('sort', sort); qs.set('order', order)
-    qs.set('page', String(page)); qs.set('page_size', '50')
-    return qs.toString()
-  }, [params])
-
-  useEffect(() => {
-    const t = setTimeout(() => api<Page>(`/api/products?${query}`).then(setData).catch(() => {}), 150)
-    return () => clearTimeout(t)
-  }, [query])
-
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
-  const sliderVal = Number.isNaN(marginMin) ? 0 : marginMin
-
+  let number = 0
   return (
-    <div className="panel" style={{ marginTop: 0 }}>
-      <div className="filterbar">
-        <input className="input" style={{ minWidth: 210 }} placeholder="⌕  Search name / EAN / supplier"
-               value={q} onChange={(e) => set({ q: e.target.value })} />
-        <ToggleGroup.Root type="multiple" className="tgl" value={verdicts}
-                          onValueChange={(v) => set({ verdict: v })}>
-          {['BUY', 'WATCH', 'SKIP', 'NO_DATA'].map((v) => (
-            <ToggleGroup.Item key={v} value={v}>{v}</ToggleGroup.Item>
-          ))}
-        </ToggleGroup.Root>
-        <Select.Root value={source} onValueChange={(v) => set({ source: v === 'all' ? null : v })}>
-          <Select.Trigger className="select-trigger">
-            <Select.Value />
-            <span style={{ fontSize: 10, color: 'var(--ink-faint)' }}>▼</span>
-          </Select.Trigger>
-          <Select.Portal>
-            <Select.Content className="select-content" position="popper" sideOffset={4}>
-              <Select.Viewport>
-                {[['all', 'All sources'], ['api', 'API'], ['email', 'Email'], ['scrape', 'Scrape']].map(([v, label]) => (
-                  <Select.Item key={v} value={v} className="select-item">
-                    <Select.ItemText>{label}</Select.ItemText>
-                  </Select.Item>
-                ))}
-              </Select.Viewport>
-            </Select.Content>
-          </Select.Portal>
-        </Select.Root>
-        <label className="filterlabel">
-          min margin
-          <Slider.Root className="slider-root" min={0} max={50} step={5} value={[sliderVal]}
-                       onValueChange={([v]) => set({ margin_min: v ? String(v) : null })}>
-            <Slider.Track className="slider-track"><Slider.Range className="slider-range" /></Slider.Track>
-            <Slider.Thumb className="slider-thumb" aria-label="Minimum margin" />
-          </Slider.Root>
-          {sliderVal}%
-        </label>
-        <label className="filterlabel">
-          restricted
-          <Switch.Root className="switch-root" checked={includeRestricted}
-                       onCheckedChange={(v) => set({ include_restricted: v ? null : 'false' })}>
-            <Switch.Thumb className="switch-thumb" />
-          </Switch.Root>
-        </label>
+    <>
+      <title>Products · Pipeline</title>
+      <h1 className="sr-only">Products</h1>
+      <div className="views" role="group" aria-label="Views">
+        {Object.entries(VIEWS).map(([name, test]) => (
+          <button key={name} aria-pressed={g.view === name} onClick={() => set({ view: name })}>
+            {name}<span>{num(data.items.filter(test).length)}</span>
+          </button>
+        ))}
       </div>
-
-      <div className="tbl-wrap">
-        <table className="data">
-          <thead>
-            <tr>
-              {COLUMNS.map(([key, label]) => (
-                <th key={key} className={sort === key ? 'sorted' : ''}
-                    onClick={() => set({ sort: key, order: sort === key && order === 'desc' ? 'asc' : 'desc', page: String(page) })}>
-                  {label}{sort === key ? (order === 'desc' ? ' ▾' : ' ▴') : ''}
-                </th>
+      <div className="tools">
+        <Menu.Root>
+          <Menu.Trigger className={g.hidden.length ? 'on' : ''}>
+            {g.hidden.length ? plural(g.hidden.length, 'hidden column') : 'Hide columns'}
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content className="menu" align="start" sideOffset={4}>
+              {COLUMNS.slice(1).map((c) => (
+                <Menu.CheckboxItem key={c.key} checked={!g.hidden.includes(c.key)}
+                  onSelect={(e) => e.preventDefault()}
+                  onCheckedChange={(show) => set({
+                    hidden: show ? g.hidden.filter((k) => k !== c.key) : [...g.hidden, c.key],
+                  })}>
+                  <span className="tick"><Menu.ItemIndicator>✓</Menu.ItemIndicator></span>{c.name}
+                </Menu.CheckboxItem>
               ))}
-            </tr>
-          </thead>
-          <tbody>
-            {data?.items.map((p) => (
-              <tr key={p.ean} onClick={() => setSelected(p.ean)}>
-                <td className="name" title={p.name}>{p.name}</td>
-                <td><span className="src">{p.source}</span></td>
-                <td className="num">{gbp(p.unit_cost_gbp)}</td>
-                <td className="num">{gbp(p.amazon_price_gbp)}</td>
-                <td className={`num ${(p.margin_pct ?? 0) < 0 ? 'neg' : ''}`}>{pct(p.margin_pct)}</td>
-                <td className="num">{pct(p.roi_pct)}</td>
-                <td className="num">{num(p.est_monthly_sales)}</td>
-                <td className="num">{gbp(p.est_monthly_profit_gbp)}</td>
-                <td><VerdictBadge verdict={p.verdict} reason={p.verdict_reason} /></td>
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu.Root>
+        <select aria-label="Filter by supplier" className={g.source ? 'on' : ''} value={g.source}
+                onChange={(e) => set({ source: e.target.value })}>
+          <option value="">All suppliers</option>
+          {data.sources.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+        </select>
+        <select aria-label="Group rows" className={group ? 'on' : ''} value={group}
+                onChange={(e) => set({ group: e.target.value as GridState['group'] })}>
+          <option value="">No grouping</option>
+          <option value="end">Group by verdict</option>
+          <option value="source">Group by supplier</option>
+        </select>
+        <button className={g.tall ? 'on' : ''} aria-pressed={g.tall} onClick={() => set({ tall: !g.tall })}>Tall rows</button>
+        <input type="search" placeholder="Find a product" aria-label="Find a product" value={g.query}
+               onChange={(e) => set({ query: e.target.value })} />
+      </div>
+      <div className="grid">
+        {shown.length ? (
+          <table className={g.tall ? 'sheet tall' : 'sheet'} role="grid" aria-readonly="true" aria-label="Products" onKeyDown={onKeyDown}>
+            <thead>
+              <tr>
+                <th className="num"><span className="sr-only">Row</span></th>
+                {columns.map((c) => (
+                  <th key={c.key} className={c.key === 'name' ? 'pin' : ''}
+                      aria-sort={g.sort !== c.key ? 'none' : g.direction === 1 ? 'ascending' : 'descending'}>
+                    <button onClick={() => sortBy(c)}>
+                      <em aria-hidden="true">{ICONS[c.kind]}</em>{c.name}
+                      <u aria-hidden="true">{g.sort === c.key && (g.direction === 1 ? '↑' : '↓')}</u>
+                    </button>
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {groups.map(({ key, rows }) => (
+                <Fragment key={key}>
+                  {group && (
+                    <tr className="grp">
+                      <td colSpan={columns.length + 1}>
+                        <div>
+                          {group === 'end' ? <Verdict end={rows[0].end} /> : <SourceTag id={key} sources={data.sources} />}
+                          {num(rows.length)}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  {rows.map((p) => (
+                    <Row key={p.product_id} product={p} number={++number} columns={columns}
+                         sources={data.sources} onOpen={setOpen} />
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="empty">
+            {data.items.length ? 'No products match. Clear the search or pick another view.'
+              : 'No products have arrived yet. Run the sources, and they will show up here.'}
+          </p>
+        )}
       </div>
-
-      <div className="pager">
-        <span>{num(data?.total ?? 0)} products</span>
-        <button className="btn" disabled={page <= 1} onClick={() => set({ page: String(page - 1) })}>‹ Prev</button>
-        <span>page {page} / {totalPages}</span>
-        <button className="btn" disabled={page >= totalPages} onClick={() => set({ page: String(page + 1) })}>Next ›</button>
+      <div className="foot">
+        <span role="status">
+          <span><b>{num(shown.length)}</b> {shown.length === 1 ? 'product' : 'products'}</span>
+          {priced.length > 0 && (
+            <>
+              <span>Average profit <b>{gbp(average('profit'))}</b></span>
+              <span>Average margin <b>{pct(average('margin'))}</b></span>
+            </>
+          )}
+        </span>
+        <span className="keys">Arrow keys move, Enter opens</span>
+        <span className="touch">Tap a row number to open it</span>
+        <small>{PROVENANCE}</small>
       </div>
-
-      <ProductDrawer ean={selected} onClose={() => setSelected(null)} />
-    </div>
+      <ProductPanel product={data.items.find((p) => p.product_id === open)} onClose={() => setOpen('')} />
+    </>
   )
 }
