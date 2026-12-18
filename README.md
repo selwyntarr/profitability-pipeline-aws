@@ -64,12 +64,47 @@ Useful targets: `make stats` (throughput), `make redrive` (replay DLQs),
   BUY / WATCH / SKIP / NO_DATA with the deciding rule stored
 - **One score per supplier offer**: without barcodes, offers of the same product aren't
   compared until they are matched by name. **SNS alerts** on new BUYs, **SQS DLQs** with redrive, EventBridge scheduling
-- **Dashboard**: React + Radix, demo login, server-side search/filter/sort,
-  cost-waterfall drawer, pipeline health page, light/dark
+- **[Dashboard](#dashboard)**: what came in, what happened to it and what is worth
+  reselling, behind a demo login
 
 Infra is Terraform applied via `tflocal`; Lambdas are dependency-free
 (stdlib + boto3). LocalStack is pinned to 4.9, the last
 fully-community line: 2026.x images require an auth token.
+
+## Dashboard
+
+`make dashboard` starts it at http://localhost:5173.
+
+| Page | Shows |
+|---|---|
+| Overview | Every row flowing from its source to a decision, and the best buys |
+| Products | A read-only grid with views, grouping, sorting, search and hidden columns. Arrow keys move between cells and Enter opens the costs behind a verdict |
+| Review | Uncertain matches and hard-to-read prices, for a person to decide |
+| Sources | What each supplier sent, and which rows were rejected and why |
+| Accuracy | How often matching and scan reading are right |
+
+- **Counting**: a row that is sent again counts once. Rejected rows come from the newest
+  run of each file, where file names that differ only by date and time are the same file.
+- **Real or made up**: product names and matched shop prices are real. Costs, shipping,
+  tax, fees, sales estimates and the prices of unmatched products are made up.
+- **Matching** isn't connected yet, so rows show as "Not matched yet".
+- **Decisions** are saved in the `decisions` table with the ones they replaced, so Undo can
+  restore them. The pipeline doesn't act on them yet, so verdicts don't change.
+- **Scans** are shown from `data/scans/<original_file>` when the file exists.
+- **Accuracy** reads `data/reports/accuracy.json`. A part that is missing shows "Not measured yet":
+
+```json
+{
+  "matching": {
+    "automatic_right": {"correct": 0, "total": 0},
+    "matches_found": {"correct": 0, "total": 0},
+    "needed_review": {"correct": 0, "total": 0}
+  },
+  "scans": {
+    "<reader>": {"fields": {"price": {"correct": 0, "total": 0}}, "seconds_per_page": 0}
+  }
+}
+```
 
 ## Data
 
