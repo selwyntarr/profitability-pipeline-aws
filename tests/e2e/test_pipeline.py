@@ -64,7 +64,7 @@ def test_csv_flows_to_scored_product():
 
     # profitability result appears (stream -> enrichment -> score)
     results = ddb.Table("profitability")
-    scored = _wait_for(lambda: results.get_item(Key={"ean": item_number}).get("Item"), 90)
+    scored = _wait_for(lambda: results.get_item(Key={"ean": f"E2E-Supplier#{item_number}"}).get("Item"), 90)
     assert scored, "product was not scored"
     assert scored["verdict"] in ("BUY", "WATCH", "SKIP", "NO_DATA")
     if scored["verdict"] != "NO_DATA":

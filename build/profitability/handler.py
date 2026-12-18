@@ -1,10 +1,9 @@
 """Profitability Lambda: DynamoDB stream (products) → enrich via mock Keepa
-+ mock Seller API → score → upsert `profitability` (keyed by EAN).
++ mock Seller API → score → upsert `profitability`.
 
-Multi-supplier dedup: results are keyed by EAN; when several suppliers offer
-the same EAN, the cheapest landed cost wins the score and the full supplier
-comparison is stored for the dashboard drawer. A product newly becoming BUY
-publishes to the new-buy-alerts SNS topic.
+Each supplier offer is scored on its own. Results are keyed by product_id
+(supplier#item_number), stored in the `ean` key attribute. A product newly
+becoming BUY publishes to the new-buy-alerts SNS topic.
 """
 
 import json
@@ -22,12 +21,10 @@ from pipeline_shared import profitability
 
 KEEPA_URL = os.environ.get("KEEPA_URL", "http://profit-mock-keepa:8000")
 SPAPI_URL = os.environ.get("SPAPI_URL", "http://profit-mock-spapi:8000")
-PRODUCTS_TABLE = os.environ.get("PRODUCTS_TABLE", "products")
 RESULTS_TABLE = os.environ.get("RESULTS_TABLE", "profitability")
 TOPIC_ARN = os.environ.get("NEW_BUY_TOPIC_ARN", "")
 
 ddb = boto3.resource("dynamodb")
-products = ddb.Table(PRODUCTS_TABLE)
 results = ddb.Table(RESULTS_TABLE)
 sns = boto3.client("sns")
 _deser = TypeDeserializer()
@@ -71,61 +68,38 @@ def _to_ddb(obj):
     return obj
 
 
-def _suppliers_for_ean(ean: str) -> list[dict]:
-    resp = products.query(
-        IndexName="ean-index",
-        KeyConditionExpression=boto3.dynamodb.conditions.Key("ean").eq(ean),
-    )
-    return [_plain(i) for i in resp["Items"]]
-
-
-def _ident(product: dict) -> str:
-    return product.get("ean") or product["product_id"].split("#", 1)[1]
-
-
-def score_product(product: dict) -> dict | None:
-    ean = product.get("ean")
-    offers = _suppliers_for_ean(ean) if ean else [product]
-    if not offers:
-        offers = [product]
-    ident = _ident(product)
-
-    # cheapest landed cost wins the score
-    def landed(p):
-        return profitability.landed_cost_gbp(p["unit_cost_gbp"], p["weight_kg"])
-    offers.sort(key=landed)
-    best = offers[0]
-
-    query = urllib.parse.urlencode({"ean": ident})
+def score_product(product: dict) -> dict:
+    product_id = product["product_id"]
+    query = urllib.parse.urlencode({"ean": product_id})
     market = _get_json(f"{KEEPA_URL}/product?{query}")
     fees = restricted = None
     if market:
         fees = _post_json(f"{SPAPI_URL}/products/fees/v0/feesEstimate", {
-            "ident": ident, "price_gbp": market["price_gbp"],
-            "weight_kg": best["weight_kg"],
+            "ident": product_id, "price_gbp": market["price_gbp"],
+            "weight_kg": product["weight_kg"],
         })
         gating = _get_json(f"{SPAPI_URL}/listings/restrictions?{query}")
         restricted = bool(gating and gating["restricted"])
 
-    scored = profitability.score(best, market, fees, bool(restricted))
-    item = {
-        "ean": ident,
-        "name": best["name"],
-        "supplier": best["supplier"],
-        "source": best["source"],
-        "unit_cost_gbp": best["unit_cost_gbp"],
-        "weight_kg": best["weight_kg"],
-        "moq": best["moq"],
+    scored = profitability.score(product, market, fees, bool(restricted))
+    return {
+        "ean": product_id,
+        "product_id": product_id,
+        "name": product["name"],
+        "supplier": product["supplier"],
+        "source": product["source"],
+        "unit_cost_gbp": product["unit_cost_gbp"],
+        "weight_kg": product["weight_kg"],
+        "moq": product["moq"],
         "supplier_offers": [
-            {"supplier": p["supplier"], "source": p["source"],
-             "unit_cost_gbp": p["unit_cost_gbp"], "landed_cost_gbp": landed(p)}
-            for p in offers
+            {"supplier": product["supplier"], "source": product["source"],
+             "unit_cost_gbp": product["unit_cost_gbp"],
+             "landed_cost_gbp": scored["landed_cost_gbp"]}
         ],
         "market": market,
         "scored_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         **scored,
     }
-    return item
 
 
 def handler(event, context):
@@ -136,8 +110,6 @@ def handler(event, context):
         image = {k: _deser.deserialize(v) for k, v in rec["dynamodb"]["NewImage"].items()}
         product = _plain(image)
         item = score_product(product)
-        if item is None:
-            continue
 
         prev = results.get_item(Key={"ean": item["ean"]}).get("Item")
         results.put_item(Item=_to_ddb(item))

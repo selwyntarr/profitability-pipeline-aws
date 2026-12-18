@@ -19,8 +19,9 @@ import boto3
 import requests
 from bs4 import BeautifulSoup
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared"))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mocks"))
+sys.path.insert(0, os.path.join(
+    ROOT := os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "shared"))
+sys.path.insert(0, os.path.join(ROOT, "mocks"))
 import marketsim
 from pipeline_shared.normalize import COLUMNS
 

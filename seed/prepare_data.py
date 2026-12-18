@@ -14,13 +14,13 @@ import sys
 import urllib.request
 import zipfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shared"))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mocks"))
+sys.path.insert(0, os.path.join(
+    ROOT := os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shared"))
+sys.path.insert(0, os.path.join(ROOT, "mocks"))
 import marketsim
 from pipeline_shared import fx
 from pipeline_shared.normalize import COLUMNS
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("CONFIG_DIR", os.path.join(ROOT, "config"))
 DATA_DIR = os.path.join(ROOT, "data")
 DATASET_URL = "https://dbs.uni-leipzig.de/files/datasets/Abt-Buy.zip"
@@ -182,8 +182,9 @@ def build(abt: list[dict], buy: list[dict], mapping: list[dict]) -> dict[str, by
                 "supplier": supplier, "item_number": item_number,
                 "product_id": abt_id, "shop_id": shop_id,
             } for shop_id in visible or [""])
-            if marketsim.has_market_data(item_number):
-                keepa[item_number] = {"price_gbp": market_gbp}
+            product_id = f"{supplier}#{item_number}"
+            if marketsim.has_market_data(product_id):
+                keepa[product_id] = {"price_gbp": market_gbp}
 
     files = {f"offers/{source}.csv": _csv(COLUMNS, rows) for source, rows in offers.items()}
     files["shop_catalogue.csv"] = _csv(

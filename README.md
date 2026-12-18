@@ -127,7 +127,7 @@ rejects a bad row with a reason while the other rows go through.
 |---|---|
 | `supplier` | Supplier name |
 | `source` | Source name, as in the table above |
-| `item_number` | The supplier's own item number, unique across suppliers |
+| `item_number` | The supplier's own item number, unique within that supplier |
 | `name` | Product name |
 | `brand` | Brand, or blank if unknown |
 | `price` | Unit price in `currency`, from 0.01 to 1,000,000, digits only |
@@ -138,8 +138,9 @@ rejects a bad row with a reason while the other rows go through.
 | `original_row` | Position in that file, counting the first product as 1 |
 | `needs_review` | `true` if a person should check a value, otherwise `false` |
 
-Only `brand` may be blank. Item numbers have to be unique across suppliers because,
-without barcodes, market prices and scores are looked up by item number.
+Only `brand` may be blank. A product's ID is `supplier#item_number`, so two suppliers
+can use the same item number. Without barcodes, market prices and scores are looked up
+by that ID.
 
 ## Layout
 
