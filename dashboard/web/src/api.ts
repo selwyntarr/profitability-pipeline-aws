@@ -1,55 +1,146 @@
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(path, { credentials: 'include', ...init })
-  if (resp.status === 401) {
-    if (!location.pathname.startsWith('/login')) location.assign('/login')
-    throw new Error('unauthenticated')
+import { useEffect, useState } from 'react'
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
   }
-  if (!resp.ok) throw new Error(`${resp.status} ${await resp.text()}`)
-  return resp.json()
 }
 
-export const gbp = (v?: number | null) =>
-  v == null ? '—' : `£${v.toLocaleString('en-GB', { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`
+export async function api<T>(path: string, body?: unknown): Promise<T> {
+  let resp: Response
+  try {
+    resp = await fetch(path, {
+      credentials: 'include',
+      signal: AbortSignal.timeout(30_000),
+      ...(body !== undefined && {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    })
+  } catch {
+    throw new ApiError(0, 'The dashboard’s server isn’t answering.')
+  }
+  const data = await resp.json().catch(() => null)
+  if (resp.status === 401 && !location.pathname.startsWith('/login')) location.assign('/login')
+  if (!resp.ok) throw new ApiError(resp.status, data?.detail ?? 'The dashboard’s server isn’t answering.')
+  if (data === null) throw new ApiError(resp.status, 'The dashboard’s server sent an answer that can’t be read.')
+  return data
+}
 
-export const pct = (v?: number | null) =>
-  v == null ? '—' : `${(v * 100).toFixed(1)}%`
+export function useApi<T>(path: string, version: number) {
+  const [state, setState] = useState<{ data: T | null; error: string | null }>({ data: null, error: null })
+  useEffect(() => {
+    let current = true
+    api<T>(path).then(
+      (data) => current && setState({ data, error: null }),
+      (e: Error) => current && setState({ data: null, error: e.message }),
+    )
+    return () => { current = false }
+  }, [path, version])
+  return state
+}
 
-export const num = (v?: number | null) => (v == null ? '—' : v.toLocaleString('en-GB'))
+const money = (v: number, sign: string) =>
+  `${v < 0 ? '−' : ''}${sign}${Math.abs(v).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
-export const timeShort = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '—'
+export const gbp = (v: number) => money(v, '£')
+
+export const inCurrency = (v: number, code: string) => money(v, `${code} `)
+
+export const pct = (v: number) => `${v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(0)}%`
+
+export const num = (v: number) => v.toLocaleString('en-GB')
+
+export const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`
+
+export const when = (iso: string) =>
+  new Date(iso).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
+
+export const PROVENANCE =
+  'Product names and matched shop prices are real. Costs, shipping, tax, fees, sales estimates and the prices of unmatched products are made up for the demo.'
+
+export const ENDS = {
+  BUY: 'Buy',
+  WATCH: 'Watch',
+  SKIP: 'Skip',
+  NO_DATA: 'No price',
+  WAITING: 'Needs review',
+  NO_MATCH: 'No match',
+  NO_RESULT: 'No result yet',
+} as const
+
+export type End = keyof typeof ENDS
+
+export type Stage = 'matched' | 'needs_review' | 'no_match' | 'not_matched_yet'
+
+export type DecisionKind = 'same' | 'different' | 'not_sure' | 'price'
+
+export interface Decision {
+  decision: DecisionKind
+  price_gbp: number | null
+  decided_at: string
+}
 
 export interface Product {
-  ean: string
+  product_id: string
+  item_number: string
   name: string
   supplier: string
   source: string
-  verdict: 'BUY' | 'WATCH' | 'SKIP' | 'NO_DATA'
-  verdict_reason: string
-  unit_cost_gbp: number
-  weight_kg: number
-  moq: number
-  landed_cost_gbp: number
-  capital_required_gbp: number
-  restricted?: boolean
-  amazon_price_gbp?: number
-  total_fees_gbp?: number
-  allowances_gbp?: number
-  profit_gbp?: number
-  margin_pct?: number
-  roi_pct?: number
-  est_monthly_sales?: number
-  est_monthly_profit_gbp?: number
-  breakeven_price_gbp?: number
-  price_stability?: number
-  fees_source?: string
-  scored_at: string
-  market?: {
-    price_gbp: number
-    avg_price_90d_gbp: number
-    sales_rank: number
-    units_sold_30d?: number | null
-    offer_count: number
-  }
-  supplier_offers?: { supplier: string; source: string; unit_cost_gbp: number; landed_cost_gbp: number }[]
+  stage: Stage
+  end: End
+  shop_product: { id: string; name: string; price_gbp?: number | null } | null
+  match_reason: string | null
+  question: 'price' | 'match' | null
+  cost: number | null
+  cost_original: number | null
+  currency: string | null
+  shipping: number | null
+  tax: number | null
+  price: number | null
+  price_is_real: boolean
+  fees: number | null
+  allowances: number | null
+  profit: number | null
+  margin: number | null
+  reason: string | null
+  offers: { supplier: string; unit_cost_gbp: number; landed_cost_gbp: number }[]
+  original_file: string
+  original_row: number | null
+  has_scan: boolean
+  decision: Decision | null
+}
+
+export type Marks = [string, boolean][]
+
+export interface ReviewItem extends Product {
+  name_marks?: Marks
+  shop_marks?: Marks
+}
+
+export interface SourceCount {
+  id: string
+  label: string
+  accepted: number
+  rejected: number
+}
+
+export interface Overview {
+  sent: number
+  accepted: number
+  rejected: number
+  sources: SourceCount[]
+  flow: { stage: Stage; end: End; count: number }[]
+  to_review: number
+  decided_waiting: number
+  best_buys: Product[]
+  updated_at: string | null
+}
+
+export interface PageProps {
+  version: number
+  refresh: () => void
 }

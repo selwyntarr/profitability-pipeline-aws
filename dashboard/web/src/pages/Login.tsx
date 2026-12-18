@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 
-export default function Login({ onLogin }: { onLogin: () => void }) {
+export default function Login() {
   const [username, setUsername] = useState('demo')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -12,32 +12,31 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
     e.preventDefault()
     setError('')
     try {
-      await api('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
-      })
-      onLogin()
+      await api('/api/login', { username, password })
       navigate('/overview')
-    } catch {
-      setError('Invalid username or password.')
+    } catch (e) {
+      const { status, message } = e as ApiError
+      setError(status === 401 ? 'The username or password is wrong.' : `${message} Try again in a moment.`)
     }
   }
 
   return (
-    <div className="login-wrap">
-      <div className="login-card">
-        <h1>Profitability Pipeline</h1>
-        <p>Demo login — credentials are in your .env (default demo / demo123).</p>
-        <form onSubmit={submit}>
-          <input className="input" placeholder="Username" value={username}
-                 onChange={(e) => setUsername(e.target.value)} autoFocus />
-          <input className="input" placeholder="Password" type="password" value={password}
+    <main className="login">
+      <title>Sign in · Pipeline</title>
+      <form onSubmit={submit}>
+        <h1>Pipeline</h1>
+        <p>Sign in with the demo login from your .env file.</p>
+        <label>Username
+          <input value={username} autoComplete="username" required
+                 onChange={(e) => setUsername(e.target.value)} />
+        </label>
+        <label>Password
+          <input type="password" value={password} autoComplete="current-password" required autoFocus
                  onChange={(e) => setPassword(e.target.value)} />
-          {error && <div className="err">{error}</div>}
-          <button className="btn primary" type="submit">Sign in</button>
-        </form>
-      </div>
-    </div>
+        </label>
+        {error && <p className="problem" role="alert">{error}</p>}
+        <button className="btn main" type="submit">Sign in</button>
+      </form>
+    </main>
   )
 }
