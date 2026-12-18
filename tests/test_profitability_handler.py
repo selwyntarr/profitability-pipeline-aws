@@ -2,6 +2,7 @@ import copy
 import io
 import json
 import re
+import threading
 import urllib.error
 import urllib.parse
 from decimal import Decimal
@@ -345,6 +346,20 @@ def test_a_bad_decision_fails_and_the_rest_of_the_batch_is_scored(pipeline, bad)
         pipeline.run("Sender#N-1", "Sender#N-2")
     assert pipeline.results.items["Sender#N-1"] == before
     assert state(pipeline.results.items["Sender#N-2"]) == BUY
+
+
+def test_products_in_a_batch_are_scored_at_the_same_time(pipeline, monkeypatch):
+    both = threading.Barrier(2, timeout=10)
+
+    def wait_for_the_other(url, body):
+        both.wait()
+        return pipeline.post(url, body)
+
+    monkeypatch.setattr(pipeline.lam, "_post_json", wait_for_the_other)
+    ids = [pipeline.add(MATCHED, number) for number in (1, 2)]
+    pipeline.run(*ids)
+    assert set(pipeline.results.items) == set(ids)
+    assert [alert["product_id"] for alert in pipeline.alerts] == ids
 
 
 def test_both_streams_retry_and_then_use_the_dead_letter_queue():

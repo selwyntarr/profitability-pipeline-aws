@@ -14,6 +14,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -29,6 +30,7 @@ BUCKET = os.environ.get("RAW_BUCKET", "raw-supplier-data")
 CATALOGUE_KEY = os.environ.get("CATALOGUE_KEY", "catalogue/shop_catalogue.csv")
 TOPIC_ARN = os.environ.get("NEW_BUY_TOPIC_ARN", "")
 ATTEMPTS = 5
+WORKERS = 8
 
 ddb = boto3.resource("dynamodb")
 products = ddb.Table(os.environ.get("PRODUCTS_TABLE", "products"))
@@ -163,9 +165,11 @@ def handler(event, context):
         rec["dynamodb"]["Keys"]["product_id"]["S"] for rec in event.get("Records", []))
     catalogue = load_catalogue()
     scored, buys, failed = 0, 0, {}
-    for product_id in changed:
+    with ThreadPoolExecutor(WORKERS) as pool:
+        rescores = {product_id: pool.submit(rescore, product_id, catalogue) for product_id in changed}
+    for product_id, future in rescores.items():
         try:
-            outcome = rescore(product_id, catalogue)
+            outcome = future.result()
             if not outcome:
                 continue
             item, newly_buy = outcome
