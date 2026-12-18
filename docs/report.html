@@ -120,16 +120,16 @@
   <h2><span class="n">1</span>Capabilities</h2>
   <div class="card">
     <div class="cap"><b>Three ingestion channels</b><span>— real BeautifulSoup scrape of books.toscrape.com, RFC-822 .eml inbox with CSV attachments, and a paginated API-key-authenticated supplier API polled by Lambda on an EventBridge schedule.</span></div>
-    <div class="cap"><b>Real product data</b><span>— live-streamed slice of the Open Food Facts dump (real EAN barcodes, names, brands); committed offline sample keeps the repo runnable without network.</span></div>
+    <div class="cap"><b>Real product data</b><span>— the Abt-Buy benchmark from Leipzig University (real product names and shop prices), downloaded once by <code>make seed</code> and never committed.</span></div>
     <div class="cap"><b>Event-driven ETL</b><span>— S3 ObjectCreated → ingest Lambda → DynamoDB Stream → profitability Lambda. No orchestrator; each stage triggers the next.</span></div>
-    <div class="cap"><b>Schema normalization</b><span>— three deliberately different dirty schemas mapped to one canonical record; FX conversion, unit parsing, EAN validation; bad rows quarantined with machine-readable reasons.</span></div>
+    <div class="cap"><b>Schema normalization</b><span>— every source writes one shared CSV format, parsed into one canonical record with FX conversion; bad rows quarantined with machine-readable reasons.</span></div>
     <div class="cap"><b>Market enrichment</b><span>— mock Keepa (price, 90-day avg, rank, units sold 30d, offers) and mock Amazon Seller API (per-ASIN fee estimates, listing gating), both deterministic FastAPI services.</span></div>
     <div class="cap"><b>Profitability scoring</b><span>— landed cost (freight, duty, import VAT), fees, returns/storage allowances → profit, margin, ROI, breakeven, capital at MOQ, demand estimate → BUY / WATCH / SKIP / NO_DATA with the deciding rule stored.</span></div>
-    <div class="cap"><b>Multi-supplier dedup</b><span>— same EAN from several suppliers scored once on the cheapest landed cost, full comparison kept for the UI.</span></div>
+    <div class="cap"><b>Multi-supplier data</b><span>— 30 products are sold by two to six suppliers at different prices. The products have no barcodes, so each offer is scored on its own until products are matched by name.</span></div>
     <div class="cap"><b>Failure handling</b><span>— SQS dead-letter queues on both event-driven Lambdas, <code>make redrive</code> replay, reject zone in S3, DLQ depth on the dashboard.</span></div>
     <div class="cap"><b>Alerting</b><span>— products newly becoming BUY publish to an SNS topic.</span></div>
     <div class="cap"><b>Dashboard</b><span>— React + Radix Primitives behind a demo login: overview stats, comprehensively filterable product table, cost-waterfall detail drawer, pipeline health page, light/dark themes, data-freshness header.</span></div>
-    <div class="cap"><b>Two scale modes</b><span>— ~1k-SKU demo (seconds) and 100k+-SKU showcase with chunked CSVs fanning out to parallel Lambda invocations and batched DynamoDB writes.</span></div>
+    <div class="cap"><b>Chunked loads</b><span>— large API pulls are cut into 5k-row CSVs that fan out to parallel Lambda invocations with batched DynamoDB writes.</span></div>
     <div class="cap"><b>IaC + tests + CI</b><span>— Terraform via tflocal, pure-function unit tests, an end-to-end test against running LocalStack, GitHub Actions running tests and terraform validate.</span></div>
   </div>
 </section>
@@ -154,7 +154,7 @@ supplier API ──────poller Lambda──► CSV ─┘        │ S3 O
                                 DynamoDB profitability (+ verdict-index GSI)
                                           ▼
                           FastAPI dashboard API ──► React + Radix dashboard</code></pre>
-    <p>Seven logical stages: <b>Extract</b> (three channels) → <b>Land</b> (immutable raw zone, partitioned by source and date — replaying it rebuilds everything downstream) → <b>Transform</b> (per-source parser chosen by key prefix; header mapping, type coercion, FX→GBP, unit normalization, EAN checksum, idempotent dedupe on <code>(supplier, identifier)</code>) → <b>Canonical store</b> → <b>Enrich</b> → <b>Score</b> → <b>Report</b>. The dashboard is a pure consumer; every business rule lives in the pipeline.</p>
+    <p>Seven logical stages: <b>Extract</b> (three channels) → <b>Land</b> (immutable raw zone, partitioned by source and date — replaying it rebuilds everything downstream) → <b>Transform</b> (one parser for the shared format; validation, type coercion, FX→GBP, idempotent dedupe on <code>(supplier, identifier)</code>) → <b>Canonical store</b> → <b>Enrich</b> → <b>Score</b> → <b>Report</b>. The dashboard is a pure consumer; every business rule lives in the pipeline.</p>
   </div>
 </section>
 
@@ -163,14 +163,14 @@ supplier API ──────poller Lambda──► CSV ─┘        │ S3 O
   <div class="card tbl-wrap">
     <table>
       <tr><th>Source</th><th>Data</th><th>Format quirks it contributes</th><th>Supplier persona</th></tr>
-      <tr><td><span class="badge buy">scrape</span></td><td>books.toscrape.com — real HTTP crawl (pagination, detail pages, price/stock parsing), a site explicitly built to be scraped</td><td class="m">GBP prices, hex UPCs (not EANs → NO_DATA-prone), availability counts</td><td>Books-Wholesale-UK</td></tr>
-      <tr><td><span class="badge watch">api</span></td><td>Open Food Facts dump slice — real EAN-barcoded products, streamed (never fully downloaded; the dump is ~9 GB)</td><td class="m">JSON→CSV, USD costs, weight in grams, ~4% null EANs, ~6% null weights</td><td>GZ-Foods</td></tr>
-      <tr><td><span class="badge skip">email</span></td><td>Same OFF catalog cut into messy price-list CSVs inside real .eml attachments</td><td class="m">"Item No." / "FOB Price USD" headers, weight in kg, ~2% malformed rows (missing price, bad EAN, banner lines)</td><td>SZH-Trading</td></tr>
+      <tr><td><span class="badge buy">scrape</span></td><td>books.toscrape.com — real HTTP crawl (pagination, detail pages, price/stock parsing), a site explicitly built to be scraped</td><td class="m">GBP prices, hex UPCs as item numbers</td><td>Books-Wholesale-UK</td></tr>
+      <tr><td><span class="badge watch">api</span></td><td>198 Abt-Buy products</td><td class="m">JSON→CSV, USD costs</td><td>Bluewave-Global</td></tr>
+      <tr><td><span class="badge skip">email</span></td><td>196 Abt-Buy products in a price-list CSV inside a real .eml attachment</td><td class="m">GBP costs, MIME attachment</td><td>Harbour-Trading</td></tr>
     </table>
   </div>
   <div class="card">
     <h3>Honest synthesis, stated openly</h3>
-    <p>Open datasets carry <em>retail</em> prices, not supplier FOB costs — so supplier cost is synthesized as a seeded fraction (18–45%) of simulated UK retail, per product, deterministic across runs. UK market data (mock Keepa) and fees (mock SP-API) are likewise deterministic per identifier via SHA-256-seeded synthesis, with a seed-file override hook (<code>data/feeds/keepa_seed.json</code>) where a real Amazon UK dataset can be plugged in. ~5% of email EANs deliberately overlap the API feed so multi-supplier comparison has real cases; ~20% of identifiers return Keepa 404 → <span class="badge nodata">NO_DATA</span>.</p>
+    <p>Open datasets carry <em>retail</em> prices, not supplier costs — so supplier cost is synthesized as a seeded fraction (18–45%) of the dataset's retail price, or of a made-up one where it has none, deterministic across runs. UK market data (mock Keepa) and fees (mock SP-API) are likewise deterministic per identifier via SHA-256-seeded synthesis, with retail-based prices for the Abt-Buy products supplied through a seed file (<code>data/feeds/keepa_seed.json</code>); ~20% of identifiers return Keepa 404 → <span class="badge nodata">NO_DATA</span>.</p>
   </div>
 </section>
 
@@ -201,8 +201,8 @@ extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
   <div class="card tbl-wrap">
     <table>
       <tr><th>Table</th><th>Key</th><th>Contents</th><th>Extras</th></tr>
-      <tr><td class="m">products</td><td class="m">product_id = supplier#ident</td><td>Canonical records: name, ean, source, unit_cost_gbp (+original), weight_kg, moq, ingested_at</td><td class="m">stream NEW_AND_OLD_IMAGES · ean-index GSI</td></tr>
-      <tr><td class="m">profitability</td><td class="m">ean (or ident)</td><td>All metrics, verdict + deciding rule, market snapshot, supplier_offers[], scored_at</td><td class="m">verdict-index GSI</td></tr>
+      <tr><td class="m">products</td><td class="m">product_id = supplier#ident</td><td>Canonical records: name, brand, source, unit_cost_gbp (+original), weight_kg, moq, original_file, original_row, needs_review, ingested_at</td><td class="m">stream NEW_AND_OLD_IMAGES · ean-index GSI (unused without barcodes)</td></tr>
+      <tr><td class="m">profitability</td><td class="m">ean (holds the item number)</td><td>All metrics, verdict + deciding rule, market snapshot, supplier_offers[], scored_at</td><td class="m">verdict-index GSI</td></tr>
       <tr><td class="m">runs</td><td class="m">run_id = source#ts#file</td><td>Per-object ingest stats: rows in/accepted/rejected, finished_at</td><td class="m">powers Pipeline page + make stats</td></tr>
     </table>
   </div>
@@ -213,8 +213,8 @@ extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
   <h2><span class="n">6</span>Dashboard</h2>
   <div class="grid2">
     <div class="card"><h3>Overview</h3><p>Stat cards (products scored, % profitable, best margin, capital for top-10 buys), verdict donut, per-source counts, top opportunities by est. monthly profit. "Last updated" freshness timestamp in the header, app-wide, refreshed every 30 s.</p></div>
-    <div class="card"><h3>Products</h3><p>Server-side search (name/EAN/supplier), verdict toggle group, source select, min-margin slider, restricted switch, any-column sort, pagination — all filter state in the URL, so views are shareable. Row click opens the detail drawer.</p></div>
-    <div class="card"><h3>Product detail</h3><p>Cost-breakdown waterfall (price → landed → fees → allowances → profit), verdict with deciding rule, Keepa snapshot (rank, sold 30d, 90-day avg, offers), breakeven, capital at MOQ, and the multi-supplier comparison with the cheapest landed cost marked.</p></div>
+    <div class="card"><h3>Products</h3><p>Server-side search (name/item number/supplier), verdict toggle group, source select, min-margin slider, restricted switch, any-column sort, pagination — all filter state in the URL, so views are shareable. Row click opens the detail drawer.</p></div>
+    <div class="card"><h3>Product detail</h3><p>Cost-breakdown waterfall (price → landed → fees → allowances → profit), verdict with deciding rule, Keepa snapshot (rank, sold 30d, 90-day avg, offers), breakeven, capital at MOQ, and the supplier offer behind the score.</p></div>
     <div class="card"><h3>Pipeline</h3><p>Per-source cards (accepted/rejected progress, last run), DLQ depth chips, recent ingest runs table — the "trust the numbers" page.</p></div>
   </div>
   <div class="card"><h3>Auth &amp; stack</h3><p>Single demo user (creds in <code>.env</code>, default <code>demo/demo123</code>), HMAC-signed session cookie, every /api route protected. React 19 + Vite + TypeScript, Radix Primitives styled with a custom token system (Open Sans, teal accent, light/dark), recharts for the donut, FastAPI backend reading DynamoDB with a 15 s scan cache.</p></div>
@@ -223,8 +223,8 @@ extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
 <section id="scale">
   <h2><span class="n">7</span>Scale &amp; performance</h2>
   <div class="card">
-    <p><code>SCALE=demo</code> (default): ~700 supplier SKUs + 200 scraped books; a full cold start to a populated dashboard takes a couple of minutes, most of it Docker builds. <code>SCALE=large</code>: 100k+ SKUs — sources emit chunked CSVs (5k rows each), S3 events fan the chunks out to parallel ingest invocations, DynamoDB writes are batched, and <code>make stats</code> reports rows/sec, per-source acceptance and reject rates from the <code>runs</code> table.</p>
-    <div class="note">Honesty note: the production system this recreates processed millions of SKUs on real AWS; the local demonstration is sized for a laptop at 100k+. The architecture — chunking, fan-out, idempotent batch upserts — is the same shape.</div>
+    <p>The demo loads 394 supplier offers + 200 scraped books; a full cold start to a populated dashboard takes a couple of minutes, most of it Docker builds. <code>SCALE=large</code> scrapes all 1,000 books. The API poller emits chunked CSVs (5k rows each), S3 events fan the chunks out to parallel ingest invocations, DynamoDB writes are batched, and <code>make stats</code> reports rows/sec, per-source acceptance and reject rates from the <code>runs</code> table.</p>
+    <div class="note">Honesty note: the production system this recreates processed millions of SKUs on real AWS; the local demonstration uses a dataset of about 1,000 products. The architecture — chunking, fan-out, idempotent batch upserts — is the same shape.</div>
   </div>
 </section>
 
@@ -235,9 +235,9 @@ extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
       <tr><th>Command</th><th>What it does</th></tr>
       <tr><td class="m">make up / down</td><td>Start/stop LocalStack 4.9 + the three mock containers (docker compose)</td></tr>
       <tr><td class="m">make deploy</td><td>Package Lambda zips (configs vendored YAML→JSON) and <code>tflocal apply</code></td></tr>
-      <tr><td class="m">make seed [SCALE=large]</td><td>Stream Open Food Facts slice, build API/email feeds + mock seeds</td></tr>
+      <tr><td class="m">make seed</td><td>Download Abt-Buy once, build supplier offers, practice/final-test parts and mock feeds</td></tr>
       <tr><td class="m">make run-sources</td><td>Fire all three sources (or run-source-api / -scrape / -email individually)</td></tr>
-      <tr><td class="m">make demo</td><td>Cold start: up → deploy → seed → run-sources</td></tr>
+      <tr><td class="m">make demo</td><td>Cold start: seed → up → deploy → run-sources</td></tr>
       <tr><td class="m">make dashboard</td><td>FastAPI on :8500 + Vite dev server on :5173</td></tr>
       <tr><td class="m">make stats</td><td>Throughput report from the runs table</td></tr>
       <tr><td class="m">make redrive</td><td>Replay DLQ messages back through their Lambda</td></tr>
@@ -246,14 +246,14 @@ extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
   </div>
   <div class="card">
     <h3>Failure paths, verified</h3>
-    <p><b>Bad rows</b> → <code>s3://raw-supplier-data/rejected/*.jsonl</code> with source, reason, and the original row. <b>Lambda crashes</b> → async retries (2×, backoff) then the event lands in <code>ingest-dlq</code> / <code>profitability-dlq</code>; depth is visible on the Pipeline page and <code>make redrive</code> re-invokes the owning function with the original payload. <b>Reruns are safe</b>: ingest upserts by product_id, scoring upserts by EAN — replaying raw objects is idempotent. The EventBridge <code>rate(5 minutes)</code> schedule keeps the API source flowing without manual triggers.</p>
+    <p><b>Bad rows</b> → <code>s3://raw-supplier-data/rejected/*.jsonl</code> with source, reason, and the original row. <b>Lambda crashes</b> → async retries (2×, backoff) then the event lands in <code>ingest-dlq</code> / <code>profitability-dlq</code>; depth is visible on the Pipeline page and <code>make redrive</code> re-invokes the owning function with the original payload. <b>Reruns are safe</b>: ingest upserts by product_id, scoring upserts by item number — replaying raw objects is idempotent. The EventBridge <code>rate(5 minutes)</code> schedule keeps the API source flowing without manual triggers.</p>
   </div>
 </section>
 
 <section id="testing">
   <h2><span class="n">9</span>Testing &amp; CI</h2>
   <div class="card">
-    <p><b>Unit</b> (<code>tests/</code>, no AWS): FX conversion, all three normalizers including reject reasons, and the scoring engine — worked example, verdict boundaries, restricted gating, price-spike guard, rank-curve fallback, breakeven round-trip. <b>E2E</b> (<code>tests/e2e/</code>, needs LocalStack): drops a CSV with one good and one broken row into S3 and asserts the canonical record, the reject file, and the scored result appear. <b>CI</b> (GitHub Actions): unit tests + <code>terraform validate</code> on every push.</p>
+    <p><b>Unit</b> (<code>tests/</code>, no AWS): FX conversion, the shared-format parser including reject reasons, the data preparation script, and the scoring engine — worked example, verdict boundaries, restricted gating, price-spike guard, rank-curve fallback, breakeven round-trip. <b>E2E</b> (<code>tests/e2e/</code>, needs LocalStack): drops a CSV with one good and one broken row into S3 and asserts the canonical record, the reject file, and the scored result appear. <b>CI</b> (GitHub Actions): unit tests + <code>terraform validate</code> on every push.</p>
   </div>
 </section>
 

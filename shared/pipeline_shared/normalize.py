@@ -1,8 +1,7 @@
-"""Per-source CSV parsers → canonical product records.
+"""Shared supplier CSV format → canonical product records.
 
-Each source lands CSVs with a different schema and different dirtiness;
-the parser is chosen from the S3 key prefix (api/, email/, scrape/).
-Every parser returns (records, rejects) and never raises on a bad row.
+Every source lands CSVs with the same COLUMNS, documented in the README.
+parse returns (records, rejects) and never raises on a bad row.
 """
 
 import csv
@@ -12,119 +11,70 @@ from datetime import datetime, timezone
 from . import fx
 from .models import CanonicalProduct, Reject
 
-SUPPLIERS = {"api": "GZ-Foods", "email": "SZH-Trading", "scrape": "Books-Wholesale-UK"}
+COLUMNS = [
+    "supplier", "source", "item_number", "name", "brand", "price", "currency",
+    "weight_kg", "order_size", "original_file", "original_row", "needs_review",
+]
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+def _text(row: dict, column: str) -> str:
+    value = (row[column] or "").strip()
+    if not value:
+        raise ValueError(f"missing {column}")
+    return value
 
 
-def _ean_ok(ean: str) -> bool:
-    return ean.isdigit() and 8 <= len(ean) <= 13
+def _number(row: dict, column: str, kind, low, high):
+    value = _text(row, column)
+    try:
+        number = kind(value)
+    except ValueError:
+        raise ValueError(f"{column} is not a number: {value!r}") from None
+    if not low <= number <= high:
+        raise ValueError(f"{column} must be between {low} and {high}: {value!r}")
+    return number
 
 
-def _record(source, sku, name, ean, cost, currency, weight_kg, moq):
-    supplier = SUPPLIERS[source]
-    ident = ean if ean else sku
+def _record(row: dict) -> CanonicalProduct:
+    missing = [column for column in COLUMNS if column not in row]
+    if missing:
+        raise ValueError(f"missing columns: {', '.join(missing)}")
+    if None in row or None in row.values():
+        raise ValueError("wrong number of columns")
+    supplier, item_number = _text(row, "supplier"), _text(row, "item_number")
+    price = _number(row, "price", float, 0.01, 1_000_000)
+    currency = _text(row, "currency").upper()
+    needs_review = _text(row, "needs_review").lower()
+    if needs_review not in ("true", "false"):
+        raise ValueError(f"needs_review must be true or false: {needs_review!r}")
     return CanonicalProduct(
-        product_id=f"{supplier}#{ident}",
-        name=name,
-        ean=ean or None,
+        product_id=f"{supplier}#{item_number}",
+        name=_text(row, "name"),
+        brand=row["brand"].strip() or None,
         supplier=supplier,
-        source=source,
-        unit_cost_gbp=fx.to_gbp(cost, currency),
+        source=_text(row, "source"),
+        unit_cost_gbp=fx.to_gbp(price, currency),
         currency_original=currency,
-        unit_cost_original=cost,
-        weight_kg=round(weight_kg, 3),
-        moq=moq,
-        ingested_at=_now(),
+        unit_cost_original=price,
+        weight_kg=round(_number(row, "weight_kg", float, 0.001, 10_000), 3),
+        moq=_number(row, "order_size", int, 1, 1_000_000),
+        original_file=_text(row, "original_file"),
+        original_row=_number(row, "original_row", int, 1, 1_000_000_000),
+        needs_review=needs_review == "true",
+        ingested_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )
 
 
-def parse_api(text: str):
-    """api/ CSVs: sku,ean,name,brand,unit_cost_usd,weight_g,moq,category"""
-    records, rejects = [], []
-    for row in csv.DictReader(io.StringIO(text)):
-        try:
-            name = (row.get("name") or "").strip()
-            if len(name) < 3:
-                raise ValueError("missing name")
-            cost = float(row["unit_cost_usd"])
-            if cost <= 0:
-                raise ValueError("non-positive cost")
-            ean = (row.get("ean") or "").strip()
-            ean = ean if _ean_ok(ean) else ""
-            weight_g = row.get("weight_g") or ""
-            weight = float(weight_g) / 1000 if weight_g else 0.5  # default 500 g
-            records.append(_record(
-                "api", row["sku"].strip(), name, ean, cost, "USD",
-                weight, int(row.get("moq") or 100),
-            ))
-        except (KeyError, ValueError, TypeError) as exc:
-            rejects.append(Reject("api", str(exc) or "unparseable row", dict(row)))
-    return records, rejects
-
-
-def parse_email(text: str):
-    """email/ CSVs: 'Item No.','Description','EAN Code','FOB Price USD','Weight (KG)','MOQ'"""
-    records, rejects = [], []
-    lines = [line for line in text.splitlines() if line.strip()]
-    if not lines:
-        return records, rejects
-    reader = csv.DictReader(io.StringIO("\n".join(lines)))
-    for row in reader:
-        try:
-            if None in row or any(k is None for k in row):
-                raise ValueError("malformed row (column mismatch)")
-            name = (row.get("Description") or "").strip()
-            if len(name) < 3:
-                raise ValueError("missing description")
-            price_raw = (row.get("FOB Price USD") or "").strip()
-            if not price_raw:
-                raise ValueError("missing FOB price")
-            cost = float(price_raw)
-            if cost <= 0:
-                raise ValueError("non-positive cost")
-            ean = (row.get("EAN Code") or "").strip()
-            if ean and not _ean_ok(ean):
-                raise ValueError(f"invalid EAN: {ean}")
-            weight_raw = (row.get("Weight (KG)") or "").strip()
-            weight = float(weight_raw) if weight_raw else 0.5
-            records.append(_record(
-                "email", (row.get("Item No.") or "").strip(), name, ean,
-                cost, "USD", weight, int(row.get("MOQ") or 100),
-            ))
-        except (KeyError, ValueError, TypeError) as exc:
-            rejects.append(Reject("email", str(exc) or "unparseable row", dict(row)))
-    return records, rejects
-
-
-def parse_scrape(text: str):
-    """scrape/ CSVs: sku,upc,title,price_gbp,availability,category,weight_kg"""
-    records, rejects = [], []
-    for row in csv.DictReader(io.StringIO(text)):
-        try:
-            name = (row.get("title") or "").strip()
-            if len(name) < 3:
-                raise ValueError("missing title")
-            cost = float(row["price_gbp"])
-            if cost <= 0:
-                raise ValueError("non-positive cost")
-            upc = (row.get("upc") or "").strip()
-            records.append(_record(
-                "scrape", row.get("sku") or upc, name,
-                upc if _ean_ok(upc) else "", cost, "GBP",
-                float(row.get("weight_kg") or 0.3), int(row.get("moq") or 20),
-            ))
-        except (KeyError, ValueError, TypeError) as exc:
-            rejects.append(Reject("scrape", str(exc) or "unparseable row", dict(row)))
-    return records, rejects
-
-
-PARSERS = {"api": parse_api, "email": parse_email, "scrape": parse_scrape}
-
-
 def parse(source: str, text: str):
-    if source not in PARSERS:
-        raise ValueError(f"no parser for source {source!r}")
-    return PARSERS[source](text)
+    """Parse one file in the shared format; source labels its rejects."""
+    records, rejects = [], []
+    reader = csv.DictReader(io.StringIO(text, newline=""))
+    while True:
+        row = {}
+        try:
+            row = next(reader)
+            records.append(_record(row))
+        except StopIteration:
+            return records, rejects
+        except (ValueError, csv.Error) as exc:
+            rejects.append(Reject(source, str(exc), row))

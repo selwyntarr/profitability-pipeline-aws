@@ -14,11 +14,12 @@ from datetime import datetime, timezone
 
 import boto3
 
+from pipeline_shared.normalize import COLUMNS
+
 BUCKET = os.environ["RAW_BUCKET"]
 API_URL = os.environ.get("SUPPLIER_API_URL", "http://profit-supplier-api:8000")
 API_KEY = os.environ.get("SUPPLIER_API_KEY", "demo-supplier-key")
 CHUNK_ROWS = int(os.environ.get("CHUNK_ROWS", "5000"))
-COLUMNS = ["sku", "ean", "name", "brand", "unit_cost_usd", "weight_g", "moq", "category"]
 
 s3 = boto3.client("s3")
 

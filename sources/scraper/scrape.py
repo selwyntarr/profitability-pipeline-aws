@@ -19,21 +19,20 @@ import boto3
 import requests
 from bs4 import BeautifulSoup
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "mocks"))
-import marketsim  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mocks"))
+import marketsim
+from pipeline_shared.normalize import COLUMNS
 
 BASE = "https://books.toscrape.com/"
 BUCKET = os.environ.get("RAW_BUCKET", "raw-supplier-data")
 ENDPOINT = os.environ.get("LOCALSTACK_URL", "http://localhost:4566")
 DELAY_S = 0.15
-COLUMNS = ["sku", "upc", "title", "price_gbp", "availability", "category", "weight_kg", "moq"]
 
 session = requests.Session()
 session.headers["User-Agent"] = "profit-pipeline-demo/1.0 (portfolio project)"
 
 PRICE_RE = re.compile(r"([\d.]+)")
-STOCK_RE = re.compile(r"(\d+)")
 
 
 def get_soup(url: str) -> BeautifulSoup:
@@ -51,18 +50,20 @@ def scrape_detail(url: str) -> dict:
     }
     title = soup.select_one("div.product_main h1").get_text(strip=True)
     price = float(PRICE_RE.search(table.get("Price (excl. tax)", "0")).group(1))
-    stock_m = STOCK_RE.search(table.get("Availability", ""))
-    crumbs = soup.select("ul.breadcrumb li a")
     upc = table.get("UPC", "")
     return {
-        "sku": upc,
-        "upc": upc,
-        "title": title,
-        "price_gbp": price,
-        "availability": int(stock_m.group(1)) if stock_m else 0,
-        "category": crumbs[-1].get_text(strip=True) if len(crumbs) >= 3 else "",
+        "supplier": "Books-Wholesale-UK",
+        "source": "scrape",
+        "item_number": upc,
+        "name": title,
+        "brand": "",
+        "price": price,
+        "currency": "GBP",
         "weight_kg": marketsim.weight_kg_for(upc),
-        "moq": 20,
+        "order_size": 20,
+        "original_file": url,
+        "original_row": 1,
+        "needs_review": "false",
     }
 
 

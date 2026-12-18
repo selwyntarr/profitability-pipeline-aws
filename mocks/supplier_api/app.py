@@ -1,8 +1,8 @@
-"""Mock Chinese supplier API: paginated product feed behind an API key.
+"""Mock supplier API: paginated product feed behind an API key.
 
 GET /products?page=1&page_size=50  (header X-API-Key required)
-Serves the feed built by seed/prepare_data.py (real Open Food Facts EANs
-with synthesized FOB costs).
+Serves the feed built by seed/prepare_data.py (Abt-Buy products
+with made-up costs).
 """
 
 import json

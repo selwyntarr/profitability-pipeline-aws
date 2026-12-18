@@ -2,7 +2,6 @@
 (data/feeds/email/*.csv) into real RFC-822 .eml messages with CSV
 attachments, dropped into inbox/ — as if fetched from a mailbox."""
 
-import argparse
 import os
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -13,10 +12,6 @@ INBOX = os.path.join(ROOT, "inbox")
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--scale", default=os.environ.get("SCALE", "demo"))
-    ap.parse_args()
-
     os.makedirs(INBOX, exist_ok=True)
     for old in os.listdir(INBOX):
         os.remove(os.path.join(INBOX, old))
@@ -26,13 +21,13 @@ def main() -> None:
         if not name.endswith(".csv"):
             continue
         msg = EmailMessage()
-        msg["From"] = "Shenzhen Huaqiang Trading <sales@szh-trading.example.cn>"
+        msg["From"] = "Harbour Trading <sales@harbour-trading.example.co.uk>"
         msg["To"] = "purchasing@yourcompany.example.co.uk"
-        msg["Subject"] = f"Updated price list {name} - best FOB offer"
+        msg["Subject"] = f"Updated price list {name} - best offer"
         msg["Date"] = datetime.now(timezone.utc).strftime("%a, %d %b %Y %H:%M:%S +0000")
         msg.set_content(
             "Dear partner,\n\nPlease find attached our updated price list. "
-            "Prices valid 30 days, FOB Shenzhen.\n\nBest regards,\nMs. Chen\n"
+            "Prices valid 30 days.\n\nBest regards,\nHarbour Trading\n"
         )
         with open(os.path.join(FEED_DIR, name), "rb") as f:
             msg.add_attachment(
