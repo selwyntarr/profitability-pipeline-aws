@@ -3,16 +3,14 @@
 import argparse
 import hashlib
 import json
-import os
 import re
-import tempfile
 import threading
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from folio import append_entry, open_items, read_entries
+from folio import append_entry, build_view, open_items, read_entries, write_atomic
 
 HERE = Path(__file__).resolve().parent
 TICKET = re.compile(r"[A-Z0-9]+(?:-[A-Z0-9]+)*-T[0-9]+")
@@ -105,14 +103,7 @@ def save_document(path, values, limits):
     source = f"---\n{header}\n---\n\n{body.rstrip()}\n"
     if len(source.encode()) > MAX_BODY:
         raise ValueError("Plan is too large.")
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as temp:
-        temporary_path = Path(temp.name)
-        try:
-            temp.write(source)
-            temp.flush()
-            os.replace(temporary_path, path)
-        finally:
-            temporary_path.unlink(missing_ok=True)
+    write_atomic(path, source)
 
 
 def run_action(plan_path, values):
@@ -176,6 +167,11 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, OSError) as exc:
                 return self.error(500, f"Could not read plans. {exc}")
             return self.send(200, plans)
+        if route == "/api/build":
+            try:
+                return self.send(200, build_view(self.server.plans))
+            except (ValueError, OSError) as exc:
+                return self.error(500, f"Could not read the build board. {exc}")
         if route in ASSETS:
             filename, mime = ASSETS[route]
             try:

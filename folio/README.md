@@ -21,6 +21,25 @@ Install the pinned browser libraries once with `npm ci` in this folder. Then run
 - Every decision is saved to the ticket's channel under Selwyn's name. Use the box beside **Channel** for notes, or **Answer** on a waiting question.
 - Agents see new decisions through their hooks, on the next prompt in a session.
 
+## Build board
+
+**Build** at the top of the page opens the board at `#build`: one row per lane with its step, then the tickets next in line and the merged ones. The number beside it is how many lanes are working. Select any ticket to open its plan.
+
+The main session records each step from the main checkout. Each command prints the same board for chat:
+
+```bash
+python3 folio/folio.py lane PIPE-T13 --lane 1 --step build --note "37 tests pass"
+python3 folio/folio.py lane PIPE-T13 --lane 1 --back 1
+python3 folio/folio.py lane PIPE-T13 --lane 1 --step merged --pr 3
+python3 folio/folio.py queue PIPE-T5 --after PIPE-T13
+python3 folio/folio.py board
+```
+
+- The steps are `build`, `cleanup`, `pr`, `review` and `merged`. `--back` returns the ticket to the build step and shows the review round.
+- Starting a lane takes the ticket out of the queue. `merged` frees the lane and needs a pull request number, given then or on an earlier step.
+- A note lasts until the ticket changes step.
+- The board lives in `build.json`. If that file is damaged, the board says so and the Tickets view still works. Delete it to start an empty board.
+
 ## Grilling sessions
 
 Sessions live in `plans/<TICKET>.grilling/` and open from the list below the channel. The `folio-grill` skill runs a session and records it. Each question is a `##` heading with `### Question`, `### Recommendation` and `### Answer` below it.
@@ -31,4 +50,4 @@ Claude, Codex and Selwyn post to a page per ticket with `folio.py`. See [channel
 
 ## What is tracked
 
-The repo is public, so git ignores `plans/` and the channel pages. They exist only on this machine and have no git backup.
+The repo is public, so git ignores `plans/`, `build.json` and the channel pages. They exist only on this machine and have no git backup.
