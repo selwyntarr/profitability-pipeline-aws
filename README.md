@@ -40,7 +40,7 @@ supplier API (EventBridge) ──┘                             │ stream
 
 ## Quickstart
 
-Prereqs: Docker, Python 3.12+, Node 20+, Terraform, `zip`.
+Prereqs: Docker, Python 3.12+, Node 20.19+ or 22.12+, Terraform, `zip`.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
