@@ -1,0 +1,7 @@
+.cache/
+.obsidian/
+
+# This repo is public: notes stay on this machine.
+Projects/
+Decisions/
+Sessions/
