@@ -31,11 +31,11 @@ CATALOGUE_KEY = os.environ.get("CATALOGUE_KEY", "catalogue/shop_catalogue.csv")
 TOPIC_ARN = os.environ.get("NEW_BUY_TOPIC_ARN", "")
 ATTEMPTS = 5
 WORKERS = 8
+PRODUCTS = os.environ.get("PRODUCTS_TABLE", "products")
+DECISIONS = os.environ.get("DECISIONS_TABLE", "decisions")
+RESULTS = os.environ.get("RESULTS_TABLE", "profitability")
 
-ddb = boto3.resource("dynamodb")
-products = ddb.Table(os.environ.get("PRODUCTS_TABLE", "products"))
-saved_decisions = ddb.Table(os.environ.get("DECISIONS_TABLE", "decisions"))
-results = ddb.Table(os.environ.get("RESULTS_TABLE", "profitability"))
+ddb = boto3.resource("dynamodb").meta.client
 s3 = boto3.client("s3")
 sns = boto3.client("sns")
 _loaded = {}
@@ -139,14 +139,15 @@ def rescore(product_id: str, catalogue: Catalogue) -> tuple[dict, bool] | None:
     key = {"product_id": product_id}
     for _ in range(ATTEMPTS):
         last, product, decision = (
-            _plain(table.get_item(Key=key, ConsistentRead=True).get("Item"))
-            for table in (results, products, saved_decisions))
+            _plain(ddb.get_item(TableName=table, Key=key, ConsistentRead=True).get("Item"))
+            for table in (RESULTS, PRODUCTS, DECISIONS))
         if not product:
             return None
         seen = last["revision"] if last else 0
         item = {**build_result(product, decision, catalogue), "revision": seen + 1}
         try:
-            results.put_item(
+            ddb.put_item(
+                TableName=RESULTS,
                 Item=_to_ddb(item),
                 ConditionExpression="attribute_not_exists(product_id) OR revision = :seen",
                 ExpressionAttributeValues={":seen": seen})

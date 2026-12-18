@@ -3,12 +3,16 @@ import io
 import json
 import re
 import threading
+import time
 import urllib.error
 import urllib.parse
 from decimal import Decimal
+from types import SimpleNamespace
 
 import boto3
 import pytest
+from boto3.dynamodb.types import TypeSerializer
+from botocore.awsrequest import AWSResponse
 from botocore.exceptions import ClientError
 
 from pipeline_shared import normalize
@@ -44,6 +48,19 @@ class FakeTable:
         self.items[Item["product_id"]] = copy.deepcopy(Item)
 
 
+class FakeClient:
+    """The DynamoDB client, which threads can share. Table objects can't be, so there are none."""
+
+    def __init__(self, tables):
+        self.tables = tables
+
+    def get_item(self, TableName, **kwargs):
+        return self.tables[TableName].get_item(**kwargs)
+
+    def put_item(self, TableName, **kwargs):
+        return self.tables[TableName].put_item(**kwargs)
+
+
 class FakeS3:
     def __init__(self):
         self.catalogue, self.reads = CATALOGUE, 0
@@ -71,8 +88,8 @@ class Pipeline:
         self.s3, self.alerts = FakeS3(), FakeSns()
         clients = {"s3": self.s3, "sns": self.alerts}
         monkeypatch.setattr(boto3, "client", lambda name: clients[name])
-        monkeypatch.setattr(boto3, "resource", lambda name: type("Ddb", (), {
-            "Table": staticmethod(tables.__getitem__)}))
+        monkeypatch.setattr(boto3, "resource", lambda name: SimpleNamespace(
+            meta=SimpleNamespace(client=FakeClient(tables))))
         monkeypatch.setenv("NEW_BUY_TOPIC_ARN", "topic")
         self.lam = load("lambdas/profitability/handler")
         self.products, self.decisions, self.results = tables.values()
@@ -360,6 +377,35 @@ def test_products_in_a_batch_are_scored_at_the_same_time(pipeline, monkeypatch):
     pipeline.run(*ids)
     assert set(pipeline.results.items) == set(ids)
     assert [alert["product_id"] for alert in pipeline.alerts] == ids
+
+
+def test_threads_sharing_the_real_client_never_mix_up_products(monkeypatch):
+    client = boto3.resource("dynamodb", region_name="eu-west-2", aws_access_key_id="test",
+                            aws_secret_access_key="test").meta.client
+    stored = {"products": {}, "decisions": {}, "profitability": {}}
+
+    def answer(request, **kwargs):
+        body = json.loads(request.body)
+        table, reply = stored[body["TableName"]], {}
+        if "Item" in body:
+            table[body["Item"]["product_id"]["S"]] = body["Item"]
+        else:
+            time.sleep(0.001)
+            item = table.get(body["Key"]["product_id"]["S"])
+            reply = {"Item": item} if item else {}
+        raw = SimpleNamespace(stream=lambda *args, **kwargs: iter([json.dumps(reply).encode()]))
+        return AWSResponse(request.url, 200, {}, raw)
+
+    client.meta.events.register("before-send.dynamodb", answer)
+    pipeline = Pipeline(monkeypatch)
+    ids = [pipeline.add(UNKNOWN, n, price=f"{n}.00") for n in range(1, 301)]
+    serializer = TypeSerializer()
+    stored["products"].update({key: {k: serializer.serialize(v) for k, v in item.items()}
+                               for key, item in pipeline.products.items.items()})
+    monkeypatch.setattr(pipeline.lam, "ddb", client)
+    pipeline.run(*ids)
+    assert {key: float(item["unit_cost_gbp"]["N"]) for key, item in stored["profitability"].items()} == {
+        key: float(n) for n, key in enumerate(ids, 1)}
 
 
 def test_both_streams_retry_and_then_use_the_dead_letter_queue():
