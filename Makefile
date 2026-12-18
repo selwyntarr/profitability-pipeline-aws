@@ -54,7 +54,7 @@ dashboard:     ## Run dashboard API + web dev server
 folio:         ## Run the local ticket planner (http://127.0.0.1:8772)
 	cd folio && python3 server.py
 
-demo: up deploy seed run-sources  ## Cold start to populated pipeline
+demo: seed up deploy run-sources  ## Cold start to populated pipeline
 	@echo "Demo data flowing. Start the UI with: make dashboard"
 
 clean: down
