@@ -28,13 +28,13 @@ export default function Overview({ version, refresh }: PageProps) {
             <Flow overview={data} />
             {unmatched > 0 && (
               <p className="aside">
-                {plural(unmatched, 'row has', 'rows have')} no matching result yet. Any verdict they show uses a made-up shop price.
+                {plural(unmatched, 'row has', 'rows have')} no result yet.
               </p>
             )}
-            {data.decided_waiting > 0 && (
+            {data.pending > 0 && (
               <p className="aside">
-                {plural(data.decided_waiting, 'row')} under Needs review {data.decided_waiting === 1 ? 'has' : 'have'} a
-                saved decision that the pipeline hasn’t used yet.
+                {plural(data.pending, 'decision')} changed on the Review page {data.pending === 1 ? 'hasn’t' : 'haven’t'} been
+                used yet.
               </p>
             )}
           </>

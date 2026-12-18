@@ -48,7 +48,7 @@ def score(product: dict, market: dict | None, fees: dict | None,
         "restricted": restricted,
     }
     if not market:
-        result.update({"verdict": "NO_DATA", "verdict_reason": "no market data for identifier"})
+        result.update({"verdict": "NO_DATA", "verdict_reason": "there is no sales data for this product"})
         return result
 
     price = market["price_gbp"]

@@ -20,10 +20,11 @@ function Layout() {
   const overview = useApi<OverviewData>('/api/overview', version)
   const page = { version, refresh }
 
+  const wait = overview.data?.pending ? 2_000 : 30_000
   useEffect(() => {
-    const timer = setInterval(refresh, 30_000)
+    const timer = setInterval(refresh, wait)
     return () => clearInterval(timer)
-  }, [refresh])
+  }, [refresh, wait])
 
   useEffect(() => {
     window.scrollTo(0, 0)

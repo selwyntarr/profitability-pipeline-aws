@@ -1,20 +1,42 @@
 """Replay dead-lettered Lambda events (make redrive).
 
-Async Lambda failures land the original invoke payload in the function's
-DLQ; this re-invokes the owning Lambda with that payload and deletes the
-message on success.
+Async Lambda failures land the original invoke payload in the function's DLQ.
+Stream failures land only the batch's position, so its records are read from
+the stream again. This re-invokes the owning Lambda and deletes the message on
+success.
 """
 
 import json
 import os
 
 import boto3
+from botocore.exceptions import ClientError
 
 ENDPOINT = os.environ.get("LOCALSTACK_URL", "http://localhost:4566")
 QUEUES = {"ingest-dlq": "ingest", "profitability-dlq": "profitability"}
 
 sqs = boto3.client("sqs", endpoint_url=ENDPOINT)
 lam = boto3.client("lambda", endpoint_url=ENDPOINT)
+streams = boto3.client("dynamodbstreams", endpoint_url=ENDPOINT)
+
+
+def stream_records(batch: dict) -> list[dict]:
+    """Read a failed batch's records from its stream, or raise ValueError if any are gone."""
+    iterator = streams.get_shard_iterator(
+        StreamArn=batch["streamArn"], ShardId=batch["shardId"],
+        ShardIteratorType="AT_SEQUENCE_NUMBER", SequenceNumber=batch["startSequenceNumber"],
+    )["ShardIterator"]
+    end, records = int(batch["endSequenceNumber"]), []
+    while iterator:
+        page = streams.get_records(ShardIterator=iterator)
+        for record in page["Records"]:
+            if int(record["dynamodb"]["SequenceNumber"]) <= end:
+                records.append({"eventName": record["eventName"],
+                                "dynamodb": {"Keys": record["dynamodb"]["Keys"]}})
+            if int(record["dynamodb"]["SequenceNumber"]) >= end:
+                return records
+        iterator = page.get("NextShardIterator") if page["Records"] else None
+    raise ValueError("the stream no longer has all of this batch")
 
 
 def main() -> None:
@@ -35,7 +57,13 @@ def main() -> None:
                     body = json.loads(payload)
                     payload = json.dumps(body.get("requestPayload", body))
                 except (ValueError, AttributeError):
-                    pass
+                    body = {}
+                if "DDBStreamBatchInfo" in body:
+                    try:
+                        payload = json.dumps({"Records": stream_records(body["DDBStreamBatchInfo"])})
+                    except (ClientError, ValueError) as exc:
+                        print(f"{queue}: can't replay a batch, leaving message in queue: {exc}")
+                        continue
                 resp = lam.invoke(FunctionName=function, Payload=payload.encode())
                 if resp.get("FunctionError"):
                     print(f"{queue}: replay FAILED again, leaving message in queue")

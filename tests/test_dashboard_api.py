@@ -3,12 +3,14 @@ import io
 import json
 from decimal import Decimal
 
+import openpyxl
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from dashboard.api import main
+from pipeline_shared.normalize import COLUMNS
 
 
 class FakeTable:
@@ -43,7 +45,8 @@ class FakeS3(dict):
     def get_object(self, Bucket, Key, **kwargs):
         if Key not in self:
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
-        return {"Body": io.BytesIO(self[Key].encode())}
+        body = self[Key]
+        return {"Body": io.BytesIO(body if isinstance(body, bytes) else body.encode())}
 
 
 class FakeSqs:
@@ -56,12 +59,12 @@ class FakeSqs:
 
 def product(number, source="email", **fields):
     return {"product_id": f"Acme#{number}", "name": f"Gadget {number}", "supplier": "Acme",
-            "source": source, "unit_cost_gbp": Decimal("4"), "weight_kg": Decimal("0.5"),
-            "original_file": "list.csv", "original_row": Decimal(1), "needs_review": False, **fields}
+            "source": source, "unit_cost_gbp": Decimal("4"), "unit_cost_original": Decimal("5.0"),
+            "currency_original": "USD", "weight_kg": Decimal("0.5"), "original_file": "list.csv", "original_row": Decimal(1), "needs_review": False, **fields}
 
 
 def result(number, verdict="BUY", **fields):
-    return {"ean": f"Acme#{number}", "product_id": f"Acme#{number}",
+    return {"product_id": f"Acme#{number}",
             "name": f"Gadget {number}", "supplier": "Acme", "source": "email", "unit_cost_gbp": Decimal("4"), "weight_kg": Decimal("0.5"),
             "landed_cost_gbp": Decimal("6.72"), "amazon_price_gbp": Decimal("20"),
             "total_fees_gbp": Decimal("5"), "allowances_gbp": Decimal("1"),
@@ -83,15 +86,14 @@ def tables(monkeypatch, tmp_path):
     ddb = FakeDdb(
         products=FakeTable("product_id", [product(n) for n in range(1, 10)]
                            + [product(10, "email_scan", needs_review=True)]),
-        profitability=FakeTable("ean", [
+        profitability=FakeTable("product_id", [
             result(1, "BUY", outcome="matched", shop_product=SHOP),
             result(2, "WATCH", outcome="matched", shop_product=SHOP),
             result(3, "SKIP", outcome="matched", shop_product=SHOP),
             result(4, "NO_DATA", outcome="matched", shop_product={"id": "s2", "name": "Gadget 4"}),
             result(5, "BUY", outcome="needs_review", shop_product=SHOP, match_reason="Close"),
             result(6, "BUY", outcome="matched", shop_product=SHOP, needs_review=True),
-            result(7, "NO_DATA", outcome="no_match"),
-            result(8, "SKIP"),
+            result(7, None, outcome="no_match"),
         ]),
         runs=FakeTable("run_id", [run("email/2026-01-01/101010_list.csv", 10, 3)]),
         decisions=FakeTable("product_id", []),
@@ -100,7 +102,6 @@ def tables(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "s3", FakeS3())
     monkeypatch.setattr(main, "sqs", FakeSqs())
     monkeypatch.setattr(main, "ACCURACY_FILE", str(tmp_path / "accuracy.json"))
-    monkeypatch.setattr(main, "SCAN_DIR", str(tmp_path))
     monkeypatch.setattr(main, "_cache", {})
     return ddb
 
@@ -152,7 +153,7 @@ def test_overview_accounts_for_every_row_sent(client):
     assert flow == {
         ("matched", "BUY"): 1, ("matched", "WATCH"): 1, ("matched", "SKIP"): 1,
         ("matched", "NO_DATA"): 1, ("needs_review", "WAITING"): 3, ("no_match", "NO_MATCH"): 1,
-        ("not_matched_yet", "SKIP"): 1, ("not_matched_yet", "NO_RESULT"): 1,
+        ("not_matched_yet", "NO_RESULT"): 2,
     }
     assert body["sent"] == 13 == body["rejected"] + sum(flow.values())
     assert body["sent"] == sum(s["accepted"] + s["rejected"] for s in body["sources"])
@@ -184,10 +185,20 @@ def test_costs_add_up_to_the_profit(client):
     assert row["price"] - spent == pytest.approx(row["profit"])
 
 
-def test_only_the_matched_shop_price_is_called_real(client):
-    rows = {r["item_number"]: r["price_is_real"] for r in client.get("/api/products").json()["items"]}
-    assert rows["1"] is True
-    assert rows["8"] is False
+def test_offers_for_one_shop_product_are_compared_cheapest_first(client, tables):
+    tables["profitability"].put_item(result(2, "WATCH", outcome="matched", shop_product=SHOP,
+                                            supplier="Other", landed_cost_gbp=Decimal("3.5")))
+    rows = {r["item_number"]: r["offers"] for r in client.get("/api/products").json()["items"]}
+    assert [(o["product_id"], o["supplier"], o["landed_cost_gbp"]) for o in rows["1"]] == [
+        ("Acme#2", "Other", 3.5), ("Acme#1", "Acme", 6.72), ("Acme#3", "Acme", 6.72)]
+    assert rows["1"] == rows["2"] == rows["3"]
+    assert len(rows["4"]) == 1
+    assert rows["5"] == rows["6"] == rows["7"] == rows["8"] == []
+
+
+def test_a_matched_product_without_a_shop_price_is_shown(client):
+    row = next(r for r in client.get("/api/products").json()["items"] if r["item_number"] == "4")
+    assert (row["end"], row["shop_product"]) == ("NO_DATA", {"id": "s2", "name": "Gadget 4"})
 
 
 @pytest.mark.parametrize("decision", ["same", "different", "not_sure"])
@@ -225,9 +236,9 @@ def test_a_decision_leaves_the_queue_but_not_the_waiting_count(client):
     decide(client, "not_sure", 6)
     body = client.get("/api/review").json()
     assert [r["item_number"] for r in body["items"]] == ["10", "6"]
-    assert [r["item_number"] for r in body["decided"]] == ["5"]
+    assert sorted(r["item_number"] for r in body["decided"]) == ["5", "6"]
     overview = client.get("/api/overview").json()
-    assert (overview["to_review"], overview["decided_waiting"]) == (2, 1)
+    assert (overview["to_review"], overview["pending"]) == (2, 2)
     assert sum(f["count"] for f in overview["flow"] if f["end"] == "WAITING") == 3
 
 
@@ -296,12 +307,92 @@ def test_changing_your_mind_must_also_answer_the_question(client, tables, number
 
 def test_a_decision_the_pipeline_has_used_can_only_be_undone(client, tables):
     decide(client, "same")
-    tables["profitability"].put_item(result(5, "BUY", outcome="matched", shop_product=SHOP))
-    main._cache.clear()
+    use(tables, 5, "BUY", outcome="matched", shop_product=SHOP)
     assert decide(client, "different").status_code == 422
     assert saved(tables) == ("same", None)
     assert undo(client).is_success
     assert saved(tables) is None
+
+
+def use(tables, number, verdict=None, **fields):
+    """Store the result the pipeline gives after reading the saved decision."""
+    decision = tables["decisions"].items.get(f"Acme#{number}")
+    if decision:
+        fields["decided_at"] = decision["decided_at"]
+    tables["profitability"].put_item(result(number, verdict, **fields))
+
+
+def review(client, number):
+    body = client.get("/api/review").json()
+    waiting = next((r for r in body["items"] if r["item_number"] == str(number)), None)
+    return waiting and (waiting["question"], waiting["answer"])
+
+
+def test_a_decision_is_saved_with_what_it_was_about(client, tables):
+    decide(client, "same")
+    decide(client, "price", 6, price_gbp=4.9)
+    about = {number: (item["question"], item["about"]) for number, item in tables["decisions"].items.items()}
+    assert about == {"Acme#5": ("match", "s1"), "Acme#6": ("price", "5.0 USD")}
+
+
+def test_a_new_result_shows_at_once_and_is_pending_until_then(client, tables):
+    client.get("/api/overview")
+    decide(client, "same")
+    assert client.get("/api/overview").json()["pending"] == 1
+    use(tables, 5, "BUY", outcome="matched", shop_product=SHOP)
+    body = client.get("/api/overview").json()
+    assert (body["pending"], len(body["best_buys"])) == (0, 2)
+    undo(client)
+    assert client.get("/api/overview").json()["pending"] == 1
+    use(tables, 5, outcome="needs_review", shop_product=SHOP)
+    assert client.get("/api/overview").json()["pending"] == 0
+    assert review(client, 5) == ("match", None)
+
+
+def test_a_corrected_price_can_be_followed_by_a_match_question(client, tables):
+    decide(client, "price", 6, price_gbp=4.9)
+    assert review(client, 6) is None
+    use(tables, 6, outcome="needs_review", shop_product=SHOP)
+    assert review(client, 6) == ("match", None)
+    assert "Acme#6" in [r["product_id"] for r in client.get("/api/review").json()["decided"]]
+    assert decide(client, "same", 6).is_success
+    assert [(a["question"], a["decision"]) for a in tables["decisions"].items["Acme#6"]["previous"]] == [
+        ("price", "price")]
+
+
+@pytest.mark.parametrize("number, decision, changed", [
+    (5, "same", {"outcome": "needs_review", "shop_product": {**SHOP, "id": "s9"}}),
+    (6, "price", {"outcome": "matched", "shop_product": SHOP, "needs_review": True}),
+])
+def test_an_answer_about_something_that_changed_is_asked_again(client, tables, number, decision, changed):
+    price = DECISIONS[decision]
+    decide(client, decision, number, **price)
+    assert review(client, number) is None
+    tables["products"].put_item(product(number, unit_cost_original=Decimal("6.5")))
+    main._cache.clear()
+    use(tables, number, **changed)
+    question, answer = review(client, number)
+    assert answer == {"decision": decision, "price_gbp": price.get("price_gbp"), "outdated": True}
+    assert decide(client, decision, number, **price).is_success
+    assert review(client, number) is None
+    assert len(tables["decisions"].items[f"Acme#{number}"]["previous"]) == 1
+
+
+def test_a_decision_about_an_older_page_is_refused(client, tables):
+    assert decide(client, "same", about="s1").is_success
+    undo(client)
+    response = decide(client, "same", about="s7")
+    assert response.status_code == 409
+    assert "Nothing was saved" in response.json()["detail"]
+    assert tables["decisions"].items == {}
+
+
+def test_a_broken_decision_does_not_break_the_pages_and_can_be_undone(client, tables):
+    tables["decisions"].put_item({"product_id": "Acme#5", "decision": "maybe"})
+    decide(client, "not_sure", 6)
+    assert len(client.get("/api/review").json()["decided"]) == 2
+    assert undo(client).is_success
+    assert "Acme#5" not in tables["decisions"].items
 
 
 def test_unknown_product_is_refused_and_nothing_is_saved(client, tables):
@@ -322,13 +413,11 @@ def test_differing_characters_are_marked():
 
 def test_rejected_rows_are_explained(client):
     key = "email/2026-01-01/101010_list.csv"
-    main.s3[key] = "name,price\nGadget,4\n"
     main.s3[f"rejected/{key.replace('/', '_')}.jsonl"] = "\n".join(json.dumps(r) for r in [
         {"source": "email", "reason": "missing price", "row": {"name": "Widget", "original_row": "7"}},
         {"source": "email", "reason": "missing name", "row": {}},
     ])
     body = client.get("/api/sources/email").json()
-    assert body["sample"]["lines"] == ["name,price", "Gadget,4"]
     assert body["rejects"] == [
         {"name": "Widget", "row": "7", "reason": "missing price"},
         {"name": "Unnamed row", "row": None, "reason": "missing name"},
@@ -344,6 +433,96 @@ def test_rejected_rows_are_explained(client):
 def test_a_stored_file_is_shown_by_its_name(client, tables, original, shown):
     tables["products"].put_item(product(1, original_file=original))
     assert client.get("/api/products").json()["items"][0]["original_file"] == shown
+
+
+def land(tables, source, name, content, original_row=1, key=None):
+    """Store an original and the shared file made from it, as the sources do."""
+    key = key or f"originals/{source}/2026-01-01/101010_{name}"
+    main.s3[key] = content
+    row = ["Acme", source, "A-1", "Gadget", "", "1404.5", "EUR", "0.5", "10", key, str(original_row), "false"]
+    landed = f"{source}/2026-01-01/offers_101010.csv"
+    main.s3[landed] = f"{','.join(COLUMNS)}\n{','.join(row)}\n"
+    tables["runs"].put_item(run(landed, 1, 0, "2026-01-03T00:00:00+00:00"))
+    return dict(zip(COLUMNS, row))
+
+
+def excel(*rows):
+    workbook = openpyxl.Workbook()
+    for row in rows:
+        workbook.active.append(row)
+    buf = io.BytesIO()
+    workbook.save(buf)
+    return buf.getvalue()
+
+
+def pdf():
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("L", (60, 40), 200).save(buf, "PDF")
+    return buf.getvalue()
+
+
+HTML = ["<h1>Prices</h1>", "<thead></thead>", "<tbody>", "<tr><td>A-1</td><td><b>1</b></td></tr>",
+        "<tr><td>A-2</td></tr>", "<tr><td>A-3</td></tr>", "</tbody>"]
+DROP = ["item_number;name;price", "A-1;Gadget;1.404,50", "A-2;Lamp;3,00"]
+
+
+@pytest.mark.parametrize("source, name, content, row, expected", [
+    ("scrape", "page_0001.html", "\n".join(HTML), 1, {"kind": "text", "lines": HTML[1:6]}),
+    ("file_drop", "offers.csv", "\n".join(DROP), 1, {"kind": "text", "lines": DROP}),
+    ("api", "page_0001.json", json.dumps({"items": [{"item_number": "A-0"}, {"item_number": "A-1"}]}), 2,
+     {"kind": "text", "lines": ["{", '  "item_number": "A-1"', "}"]}),
+    ("email", "list.xlsx", excel(["Prices"], ["Item no.", "Price"], ["A-1", "£1,404.50"]), 3,
+     {"kind": "table", "rows": [["Prices", ""], ["Item no.", "Price"], ["A-1", "£1,404.50"]]}),
+    ("email_pdf", "list.pdf", pdf(), 1, {"kind": "page"}),
+    ("email_scan", "Scan.PDF", pdf(), 1, {"kind": "page"}),
+])
+def test_a_source_shows_its_original_and_the_same_product_in_the_shared_format(
+        client, tables, source, name, content, row, expected):
+    shared = land(tables, source, name, content, row)
+    body = client.get(f"/api/sources/{source}").json()
+    assert body["original"] == {"file": f"101010_{name}", **expected}
+    assert body["shared"] == shared
+    page = client.get(f"/api/sources/{source}/page")
+    if expected["kind"] == "page":
+        assert (page.status_code, page.headers["content-type"]) == (200, "image/png")
+        assert page.content.startswith(b"\x89PNG")
+    else:
+        assert page.status_code == 404
+
+
+@pytest.mark.parametrize("source, name, content", [
+    ("scrape", "page.html", ""), ("scrape", "page.html", "no such item"), ("scrape", "page.html", b"\xff\xfeA-1"),
+    ("api", "page.json", "{"), ("api", "page.json", '{"items": []}'), ("email", "list.xlsx", b"broken"),
+])
+def test_an_unreadable_original_is_a_message_and_the_rest_still_shows(client, tables, source, name, content):
+    shared = land(tables, source, name, content)
+    response = client.get(f"/api/sources/{source}")
+    assert response.status_code == 200
+    assert response.json()["original"] == {"file": f"101010_{name}", "kind": "problem"}
+    assert response.json()["shared"] == shared
+
+
+def test_a_broken_pdf_gives_a_reason(client, tables):
+    land(tables, "email_pdf", "list.pdf", b"%PDF broken")
+    response = client.get("/api/sources/email_pdf/page")
+    assert (response.status_code, response.json()["detail"]) == (422, "This PDF can't be shown.")
+
+
+@pytest.mark.parametrize("key", [
+    "originals/emails/abc.pdf", "originals/email_scan/../emails/abc.pdf", "originals/email/list.pdf",
+    "catalogue/list.pdf", "rejected/list.pdf", "/etc/list.pdf"])
+def test_only_a_sources_own_originals_are_read(client, tables, key):
+    land(tables, "email_scan", "", pdf(), key=key)
+    assert client.get("/api/sources/email_scan").json()["original"]["kind"] == "problem"
+    assert client.get("/api/sources/email_scan/page").status_code == 404
+
+
+def test_a_source_that_sent_nothing_has_no_sample(client):
+    body = client.get("/api/sources/api").json()
+    assert (body["original"], body["shared"]) == (None, None)
+    assert client.get("/api/sources/api/page").status_code == 404
 
 
 def test_a_missing_reject_file_is_reported(client):
@@ -442,10 +621,19 @@ def test_unreachable_tables_are_reported_not_hidden(client, monkeypatch):
     assert "can't be read" in response.json()["detail"]
 
 
-def test_only_the_scan_of_a_scanned_product_is_served(client, tables, tmp_path):
-    (tmp_path / "scan.pdf").write_bytes(b"%PDF")
-    tables["products"].put_item(product(10, "email_scan", original_file="scan.pdf"))
-    assert client.get("/api/scan", params={"product_id": "Acme#10"}).content == b"%PDF"
-    tables["products"].put_item(product(10, "email_scan", original_file="../scan.pdf"))
-    assert client.get("/api/scan", params={"product_id": "Acme#10"}).status_code == 404
-    assert client.get("/api/scan", params={"product_id": "Acme#1"}).status_code == 404
+def test_only_the_scan_of_a_scanned_product_is_served(client, tables):
+    key = "originals/email_scan/2026-01-01/101010_a/1/Scan.PDF"
+    others = ["originals/email/2026-01-01/list.pdf", "originals/email_scan/2026-01-01/list.json",
+              "originals/email_scan/../email/list.pdf", "rejected/list.pdf", "list.pdf", "", None]
+    main.s3.update({other: "secret" for other in others} | {key: b"%PDF"})
+
+    def scan(source, original):
+        tables["products"].put_item(product(10, source, original_file=original))
+        return client.get("/api/scan", params={"product_id": "Acme#10"})
+
+    response = scan("email_scan", key)
+    assert (response.content, response.headers["content-type"]) == (b"%PDF", "application/pdf")
+    assert [scan("email_scan", other).status_code for other in others] == [404] * len(others)
+    assert scan("email", key).status_code == 404
+    assert scan("email_scan", key.replace("_a", "_missing")).status_code == 404
+    assert client.get("/api/scan", params={"product_id": "Acme#99"}).status_code == 404

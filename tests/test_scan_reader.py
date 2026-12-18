@@ -98,7 +98,8 @@ def test_price_that_cannot_be_worked_out_is_a_problem():
     assert [row["item_number"] for row in rows] == ["OBS-0001"]
     assert "unit price is unreadable" in problems[0].reason
     assert problems[0].row == {"original_file": "scan.pdf", "page": 1, "original_row": 2,
-                               "text": "OBS-0002 Toaster ?? 10 ?? 0.985"}
+                               "text": "OBS-0002 Toaster ?? 10 ?? 0.985", "item_number": "OBS-0002",
+                               "name": "Toaster ??", "price": "", "order_size": "10", "weight_kg": "0.985"}
 
 
 @pytest.mark.parametrize("weight", ["", " ??", " 1240", " 1.24", " 0.000"])
@@ -188,13 +189,32 @@ def test_failed_answer_is_not_saved(scan, monkeypatch):
     assert not os.path.exists(read_scan.ANSWER_DIR)
 
 
-def test_no_reader_at_all_is_a_problem(scan, monkeypatch):
+def test_the_reader_that_was_used_is_named(scan, monkeypatch, capsys):
+    read_scan.read_scan("scan.pdf")
+    assert f"scan.pdf: read 1 of 1 pages with {read_scan.MODEL}\n" in capsys.readouterr().out
+    scan["pages"] = [b"one", b"two"]
+    monkeypatch.setattr(read_scan, "_load_model", no_model)
+    read_scan.read_scan("scan.pdf")
+    output = capsys.readouterr().out
+    assert f"read 1 of 2 pages with {read_scan.MODEL}\n" in output
+    assert "read 1 of 2 pages with Tesseract\n" in output
+
+
+def test_a_page_no_reader_could_read_is_a_problem(scan, monkeypatch):
+    read_scan.read_scan("scan.pdf")
+    scan["pages"] = [b"one", b"two"]
+    monkeypatch.setattr(read_scan, "_load_model", no_model)
+    monkeypatch.setattr(read_scan, "read_tesseract", lambda images: ([None], "Tesseract: crashed"))
+    rows, problems = read_scan.read_scan("scan.pdf")
+    assert len(rows) == 1
+    assert problems[0].reason.startswith("page 2 wasn't read")
+
+
+def test_no_reader_at_all_means_the_scan_is_waiting(scan, monkeypatch):
     monkeypatch.setattr(read_scan, "_load_model", no_model)
     monkeypatch.setattr(read_scan, "read_tesseract", lambda images: ([None], "Tesseract: not found"))
-    rows, problems = read_scan.read_scan("scan.pdf")
-    assert rows == []
-    assert len(problems) == 1
-    assert "mlx_vlm" in problems[0].reason and "Tesseract: not found" in problems[0].reason
+    with pytest.raises(read_scan.NoReaderError, match="waiting for a scan reader.*mlx_vlm.*Tesseract: not found"):
+        read_scan.read_scan("scan.pdf")
 
 
 def test_missing_tesseract_is_reported(monkeypatch):

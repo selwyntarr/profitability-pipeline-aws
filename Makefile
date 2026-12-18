@@ -13,9 +13,10 @@ up:            ## Start LocalStack + mock services
 down:          ## Stop everything
 	docker compose down -v
 
-deploy:        ## Package the Lambdas, then apply Terraform to LocalStack
+deploy:        ## Package the Lambdas, apply Terraform to LocalStack, then upload the shop's catalogue
 	bash scripts/package_lambdas.sh
 	cd infra && ../$(VENV)/tflocal init -input=false >/dev/null && ../$(VENV)/tflocal apply -auto-approve
+	$(VENV)/awslocal s3 cp data/shop_catalogue.csv s3://raw-supplier-data/catalogue/shop_catalogue.csv
 
 seed:          ## Prepare datasets and mock seeds
 	$(VENV)/python seed/prepare_data.py

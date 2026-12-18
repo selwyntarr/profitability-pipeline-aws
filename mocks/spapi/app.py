@@ -1,7 +1,7 @@
 """Mock Amazon Seller API (SP-API subset).
 
 POST /products/fees/v0/feesEstimate   -> referral + FBA fee estimate
-GET  /listings/restrictions?ean=...   -> gating check
+GET  /listings/restrictions?ident=...   -> gating check
 Deterministic per identifier via marketsim.
 """
 
@@ -20,7 +20,6 @@ app = FastAPI(title="mock-spapi")
 class FeesRequest(BaseModel):
     ident: str
     price_gbp: float
-    weight_kg: float = 0.5
 
 
 @app.get("/health")
@@ -30,14 +29,14 @@ def health():
 
 @app.post("/products/fees/v0/feesEstimate")
 def fees_estimate(req: FeesRequest):
-    return marketsim.fees_estimate(req.ident, req.price_gbp, req.weight_kg)
+    return marketsim.fees_estimate(req.ident, req.price_gbp)
 
 
 @app.get("/listings/restrictions")
-def restrictions(ean: str):
-    restricted = marketsim.is_restricted(ean)
+def restrictions(ident: str):
+    restricted = marketsim.is_restricted(ident)
     return {
-        "ident": ean,
+        "ident": ident,
         "restricted": restricted,
         "reason": "requires_approval" if restricted else None,
     }

@@ -108,6 +108,13 @@ mark { background: var(--yel); color: inherit; border-radius: 2px; }
 .detail { padding: 18px 0 22px; border-bottom: 1px solid var(--line); }
 pre { overflow-x: auto; margin: 0 0 8px; padding: 14px 16px; border-radius: 6px; background: var(--ink); color: #fff; font: 14px/1.6 ui-monospace, Menlo, monospace; }
 
+.sent { margin: 0 0 18px; }
+.sent td { min-width: 62px; padding: 6px 12px 6px 0; font-size: 13px; overflow-wrap: break-word; }
+.sent pre { max-height: 340px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.detail > table td:last-child { min-width: 110px; }
+.sent img { display: block; width: 100%; max-height: 420px; margin-bottom: 8px; object-fit: cover; object-position: top; border-radius: 6px; }
+.sent dl { gap: 3px 16px; font-size: 14px; }
+
 .figs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .figs p { margin: 0; padding: 22px; border-radius: 8px; background: var(--zone); }
 .figs p:first-child { background: var(--yel); }

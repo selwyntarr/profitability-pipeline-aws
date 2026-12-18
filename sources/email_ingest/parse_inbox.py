@@ -2,6 +2,8 @@
 
 Every email is kept under originals/emails/ with a record of what was read or
 skipped. The record is written last, so a run that stops half-way is repeated.
+An email whose scan no reader could read gets a .waiting.json record instead, and
+is read again on the next run.
 """
 
 import hashlib
@@ -19,6 +21,7 @@ sys.path.insert(0, SOURCES := os.path.dirname(os.path.dirname(os.path.abspath(__
 sys.path.insert(0, os.path.join(os.path.dirname(SOURCES), "shared"))
 import landing
 from price_lists import read_excel, read_pdf
+from read_scan import NoReaderError
 
 MAILPIT_URL = "http://localhost:8025"
 PAGE_SIZE = 100
@@ -26,8 +29,9 @@ EMAILS = "originals/emails/"
 SUPPLIERS = {
     "sales@harbour-trading.example": ("Harbour-Trading", "GBP"),
     "sales@castle-supplies.example": ("Castle-Supplies", "GBP"),
+    "sales@oldbridge-stores.example": ("Oldbridge-Stores", "GBP"),
 }
-READERS = {".xlsx": ("email", read_excel), ".pdf": ("email_pdf", read_pdf)}
+READERS = {".xlsx": read_excel, ".pdf": read_pdf}
 
 
 def _get(path: str, **params) -> requests.Response:
@@ -36,38 +40,44 @@ def _get(path: str, **params) -> requests.Response:
     return resp
 
 
+def inbox_messages() -> list[dict]:
+    """Return Mailpit's summary of every email in the inbox, newest first."""
+    messages = []
+    while page := _get("/api/v1/messages", start=len(messages), limit=PAGE_SIZE).json()["messages"]:
+        messages += page
+    return messages
+
+
 def fetch_new(handled: set[str]) -> list[dict]:
     """Return the emails that have no record yet, newest first."""
-    emails, seen, start = [], set(handled), 0
-    while page := _get("/api/v1/messages", start=start, limit=PAGE_SIZE).json()["messages"]:
-        start += len(page)
-        for message in page:
-            key = hashlib.sha256(message["MessageID"].encode()).hexdigest()[:16]
-            if key in seen:
-                continue
-            seen.add(key)
-            emails.append({
-                "key": key,
-                "message_id": message["MessageID"],
-                "from": message["From"]["Address"].lower(),
-                "subject": message["Subject"],
-                "raw": _get(f"/api/v1/message/{message['ID']}/raw").content,
-            })
-    print(f"{len(emails)} new emails, {start - len(emails)} already handled")
+    emails, seen, messages = [], set(handled), inbox_messages()
+    for message in messages:
+        key = hashlib.sha256(message["MessageID"].encode()).hexdigest()[:16]
+        if key in seen:
+            continue
+        seen.add(key)
+        emails.append({
+            "key": key,
+            "message_id": message["MessageID"],
+            "from": message["From"]["Address"].lower(),
+            "subject": message["Subject"],
+            "raw": _get(f"/api/v1/message/{message['ID']}/raw").content,
+        })
+    print(f"{len(emails)} new emails, {len(messages) - len(emails)} already handled")
     return emails
 
 
-def read_attachment(name: str, content: bytes, sender: str) -> tuple[str, list[dict]]:
-    """Return the source and rows of one price list, or raise ValueError with a reason."""
+def read_attachment(name: str, content: bytes, sender: str) -> tuple[str, list[dict], list[str]]:
+    """Return one price list's source, rows and problems, or raise ValueError with a reason."""
     extension = os.path.splitext(name)[1].lower()
     if extension not in READERS:
         raise ValueError("not an Excel (.xlsx) or PDF file")
-    source, read = READERS[extension]
+    source, products, problems = READERS[extension](content)
     supplier, currency = SUPPLIERS[sender]
     return source, [{
-        **product, "supplier": supplier, "source": source, "currency": currency,
-        "needs_review": "false",
-    } for product in read(content)]
+        "needs_review": "false", **product,
+        "supplier": supplier, "source": source, "currency": currency,
+    } for product in products], problems
 
 
 def read_email(email: dict) -> tuple[list[dict], list[dict]]:
@@ -83,10 +93,14 @@ def read_email(email: dict) -> tuple[list[dict], list[dict]]:
         name = re.split(r"[\\/]", part.get_filename())[-1]
         content = part.get_payload(decode=True)
         try:
-            source, rows = read_attachment(name, content, email["from"])
+            source, rows, problems = read_attachment(name, content, email["from"])
+        except NoReaderError as exc:
+            skipped.append({"file": name, "reason": str(exc), "waiting": True})
+            continue
         except ValueError as exc:
             skipped.append({"file": name, "reason": str(exc)})
             continue
+        skipped += [{"file": name, "reason": problem} for problem in problems]
         original = f"{email['key']}/{number}/{name}"
         lists.append({"file": name, "source": source, "original": original, "content": content,
                       "rows": [{**row, "original_file": original} for row in rows]})
@@ -101,7 +115,8 @@ def handled_emails(s3) -> set[str]:
 
 def run() -> None:
     s3 = boto3.client("s3", endpoint_url=landing.ENDPOINT)
-    emails = fetch_new(handled_emails(s3))
+    handled = handled_emails(s3)
+    emails = fetch_new(handled)
     by_source, records = {}, {}
     for email in emails:
         lists, skipped = read_email(email)
@@ -120,8 +135,11 @@ def run() -> None:
         originals = {price_list["original"]: price_list["content"] for price_list in lists}
         print(f"read {len(rows)} rows -> {landing.land(source, originals, rows)}")
     for key, record in records.items():
-        s3.put_object(Bucket=landing.BUCKET, Key=f"{EMAILS}{key}.json",
+        waiting = any(skip.get("waiting") for skip in record["skipped"])
+        s3.put_object(Bucket=landing.BUCKET, Key=f"{EMAILS}{key}{'.waiting' if waiting else ''}.json",
                       Body=json.dumps(record, indent=2).encode())
+        if f"{key}.waiting" in handled and not waiting:
+            s3.delete_object(Bucket=landing.BUCKET, Key=f"{EMAILS}{key}.waiting.json")
         for skip in record["skipped"]:
             print(f"skipped {skip['file'] or 'email'} in {record['subject']!r}: {skip['reason']}")
 

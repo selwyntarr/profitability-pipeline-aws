@@ -1,7 +1,8 @@
 """Polls the supplier API (paginated, API-key auth) and lands CSVs in S3.
 
 Triggered by an EventBridge 5-minute schedule and by `make run-source-api`.
-Uploads nothing until every page has been read, then keeps each page as it
+Renames the supplier's fields to the shared format; a field it left out stays
+blank, and ingest rejects the row. Uploads nothing until every page has been read, then keeps each page as it
 arrived under originals/. Emits chunked CSVs (CHUNK_ROWS per file) so large
 pulls fan out to many parallel ingest Lambda invocations downstream.
 """
@@ -27,6 +28,10 @@ API_KEY = os.environ.get("SUPPLIER_API_KEY", "demo-supplier-key")
 CHUNK_ROWS = int(os.environ.get("CHUNK_ROWS", "5000"))
 PAGE_SIZE = 100
 ATTEMPTS = 3
+FIELDS = {
+    "item_number": "sku", "name": "title", "brand": "manufacturer", "price": "unit_price",
+    "currency": "currency", "weight_kg": "weight_kg", "order_size": "min_order_qty",
+}
 
 s3 = boto3.client("s3")
 
@@ -71,7 +76,9 @@ def handler(event, context):
         data = json.loads(body)
         original = f"originals/api/{date}/{ts}_page_{page:04d}.json"
         originals[original] = body
-        rows += [{**item, "original_file": original, "original_row": position}
+        rows += [{**{ours: item.get(theirs) for ours, theirs in FIELDS.items()},
+                  "supplier": "Bluewave-Global", "source": "api", "needs_review": "false",
+                  "original_file": original, "original_row": position}
                  for position, item in enumerate(data["items"], 1)]
         has_more = data["has_more"]
     if not rows or len(rows) != data["total"]:

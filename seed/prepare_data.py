@@ -133,6 +133,7 @@ def build(abt: list[dict], buy: list[dict], mapping: list[dict]) -> dict[str, by
     brands = {r["manufacturer"].split()[0].lower() for r in buy if r["manufacturer"].strip()}
 
     shop = {"practice": [], "final_test": []}
+    keepa = {}
     for r in buy:
         group = group_of["buy", r["id"]]
         if group not in hidden:
@@ -141,10 +142,11 @@ def build(abt: list[dict], buy: list[dict], mapping: list[dict]) -> dict[str, by
                 "description": r["description"], "price": shop_price[r["id"]],
                 "currency": "USD" if shop_price[r["id"]] else "",
             })
+            if shop_price[r["id"]]:
+                keepa[r["id"]] = {"price_gbp": round(fx.to_gbp(float(shop_price[r["id"]]), "USD"), 2)}
 
     offers = {source: [] for source in SUPPLIERS}
     parts = {"practice": ([], []), "final_test": ([], [])}
-    keepa = {}
     sellers = choose_sellers(abt)
     for r in abt:
         abt_id, group = r["id"], group_of["abt", r["id"]]
@@ -153,7 +155,6 @@ def build(abt: list[dict], buy: list[dict], mapping: list[dict]) -> dict[str, by
         known = [_usd(r["price"]), *(shop_price[m] for m in matched)]
         retail_usd = next((float(p) for p in known if p), rng.uniform(20, 300))
         retail_gbp = fx.to_gbp(retail_usd, "USD")
-        market_gbp = round(retail_gbp * rng.uniform(0.9, 1.1), 2)
         cost_gbp = marketsim.supplier_cost_gbp(f"{SEED}:{abt_id}", retail_gbp)
         first_word = r["name"].split()[0]
         part_offers, part_answers = parts["practice" if group in practice else "final_test"]
@@ -182,9 +183,6 @@ def build(abt: list[dict], buy: list[dict], mapping: list[dict]) -> dict[str, by
                 "supplier": supplier, "item_number": item_number,
                 "product_id": abt_id, "shop_id": shop_id,
             } for shop_id in visible or [""])
-            product_id = f"{supplier}#{item_number}"
-            if marketsim.has_market_data(product_id):
-                keepa[product_id] = {"price_gbp": market_gbp}
 
     files = {f"offers/{source}.csv": _csv(COLUMNS, rows) for source, rows in offers.items()}
     files["shop_catalogue.csv"] = _csv(

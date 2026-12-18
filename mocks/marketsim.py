@@ -56,9 +56,10 @@ def market(ident: str, override: dict | None = None) -> dict:
     }
 
 
-def fees_estimate(ident: str, price_gbp: float, weight_kg: float) -> dict:
-    """Seller-API-shaped fee estimate: referral + FBA with per-ASIN noise."""
+def fees_estimate(ident: str, price_gbp: float) -> dict:
+    """Seller-API-shaped fee estimate: referral + FBA with per-product weight and noise."""
     r = _rng(f"{ident}:fees")
+    weight_kg = weight_kg_for(ident)
     referral = round(price_gbp * r.uniform(0.143, 0.153), 2)
     bands = [(0.15, 1.83), (0.25, 2.29), (0.50, 2.94), (1.00, 3.48), (2.00, 4.66)]
     fba = 6.50

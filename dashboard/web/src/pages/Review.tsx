@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  api, gbp, inCurrency, plural, useApi, when,
+  api, ApiError, gbp, inCurrency, plural, useApi, when,
   type Decision, type DecisionKind, type Marks, type PageProps, type ReviewItem,
 } from '../api'
 import Status from '../components/Status'
@@ -55,7 +55,7 @@ function MatchCase({ item, busy, save }: { item: ReviewItem; busy: boolean; save
 }
 
 function PriceCase({ item, busy, save }: { item: ReviewItem; busy: boolean; save: Save }) {
-  const [price, setPrice] = useState(item.decision?.price_gbp?.toFixed(2) ?? item.cost?.toFixed(2) ?? '')
+  const [price, setPrice] = useState(item.cost?.toFixed(2) ?? '')
   const [invalid, setInvalid] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const submit = (e: React.FormEvent) => {
@@ -89,7 +89,10 @@ function PriceCase({ item, busy, save }: { item: ReviewItem; busy: boolean; save
           )}
         </dl>
       </div>
-      <p className="why">The scan was hard to read, or the price failed a check. Compare it with the page.</p>
+      <p className="why">
+        {item.answer?.outdated ? 'The supplier’s price has changed since it was last corrected. Check it again.'
+          : 'The scan was hard to read, or the price failed a check. Compare it with the page.'}
+      </p>
       <form className="fix" onSubmit={submit} noValidate>
         <label>Unit price (£)
           <input ref={input} inputMode="decimal" value={price} aria-invalid={invalid}
@@ -139,17 +142,18 @@ export default function Review({ version, refresh }: PageProps) {
     } catch (e) {
       setProblem(`${(e as Error).message} Your last choice may not be saved.`)
       setBusy(false)
+      if (e instanceof ApiError && e.status === 409) refresh()
     }
   }
   const save: Save = (decision, price_gbp) => item && send(
-    '/api/decisions', { product_id: item.product_id, decision, price_gbp }, () => {
+    '/api/decisions', { product_id: item.product_id, about: item.about, decision, price_gbp }, () => {
       setLast({ id: item.product_id, name: item.name, result: describe({ decision, price_gbp: price_gbp ?? null }), undo: true })
       setSelected(items[(index + 1) % items.length].product_id)
     })
   const undo = (id: string, name: string) => send(
     '/api/decisions/undo', { product_id: id }, () => {
       setLast({ id, name, result: 'Undone', undo: false })
-      setSelected(id)
+      setSelected(items.some((p) => p.product_id === id) ? id : item?.product_id ?? id)
     })
 
   return (
@@ -176,7 +180,7 @@ export default function Review({ version, refresh }: PageProps) {
                 {p.name}
                 <small>
                   {p.question === 'price' ? 'Check a price' : 'Check a match'}
-                  {p.decision && ` · ${describe(p.decision)}`}
+                  {p.answer && ` · ${describe(p.answer)}${p.answer.outdated ? ', but it has changed since' : ''}`}
                 </small>
               </button>
             ))}
@@ -192,7 +196,7 @@ export default function Review({ version, refresh }: PageProps) {
       {decided.length > 0 && (
         <section className="decided">
           <h2>{plural(decided.length, 'saved decision')}</h2>
-          <p>Saved, but not used yet. Verdicts change when the pipeline scores these products again.</p>
+          <p>The pipeline uses each decision within seconds. Undo takes back the newest one for that product.</p>
           <table>
             <thead><tr><th>Product</th><th>Decision</th><th className="hide">When</th><th><span className="sr-only">Undo</span></th></tr></thead>
             <tbody>

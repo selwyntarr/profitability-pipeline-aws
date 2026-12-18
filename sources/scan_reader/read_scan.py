@@ -18,6 +18,10 @@ MAX_TOKENS = 4096
 DPI = 200
 
 
+class NoReaderError(ValueError):
+    """Neither the model nor Tesseract could read a scan on this computer."""
+
+
 def render_pages(pdf_path: str) -> list[bytes]:
     import pypdfium2
 
@@ -117,7 +121,9 @@ def read_vision(images: list[bytes]) -> tuple[list[dict | None], str]:
 
 
 def read_scan(pdf_path: str) -> tuple[list[dict], list[Reject]]:
-    """Read a scanned price list into shared-format rows, and problems with a reason."""
+    """Read a scanned price list into shared-format rows, and problems with a reason.
+
+    Raises NoReaderError when no page could be read, so that the scan can be read later."""
     original_file = os.path.basename(pdf_path)
     try:
         images = render_pages(pdf_path)
@@ -135,5 +141,11 @@ def read_scan(pdf_path: str) -> tuple[list[dict], list[Reject]]:
             if answer is None:
                 unread.append(Reject(SOURCE, f"page {i + 1} wasn't read: {error} {fallback_error}",
                                      {"original_file": original_file, "page": i + 1}))
+        if not any(answers):
+            raise NoReaderError(f"the PDF is a scan, and is waiting for a scan reader. {error} {fallback_error}")
+    by_tesseract = len(missing) - len(unread)
+    for pages, reader in ((len(images) - len(missing), MODEL), (by_tesseract, "Tesseract")):
+        if pages:
+            print(f"{original_file}: read {pages} of {len(images)} pages with {reader}")
     rows, problems = build_rows([answer and answer["text"] for answer in answers], original_file)
     return rows, unread + problems

@@ -60,7 +60,7 @@ export const when = (iso: string) =>
   new Date(iso).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
 
 export const PROVENANCE =
-  'Product names and matched shop prices are real. Costs, shipping, tax, fees, sales estimates and the prices of unmatched products are made up for the demo.'
+  'Product names and shop prices are real. Costs, shipping, tax, fees and sales estimates are made up for the demo.'
 
 export const ENDS = {
   BUY: 'Buy',
@@ -84,6 +84,12 @@ export interface Decision {
   decided_at: string
 }
 
+export interface Answer {
+  decision: DecisionKind
+  price_gbp: number | null
+  outdated: boolean
+}
+
 export interface Product {
   product_id: string
   item_number: string
@@ -95,19 +101,20 @@ export interface Product {
   shop_product: { id: string; name: string; price_gbp?: number | null } | null
   match_reason: string | null
   question: 'price' | 'match' | null
+  about: string | null
+  answer: Answer | null
   cost: number | null
   cost_original: number | null
   currency: string | null
   shipping: number | null
   tax: number | null
   price: number | null
-  price_is_real: boolean
   fees: number | null
   allowances: number | null
   profit: number | null
   margin: number | null
   reason: string | null
-  offers: { supplier: string; unit_cost_gbp: number; landed_cost_gbp: number }[]
+  offers: { product_id: string; supplier: string; unit_cost_gbp: number; landed_cost_gbp: number }[]
   original_file: string
   original_row: number | null
   has_scan: boolean
@@ -135,7 +142,7 @@ export interface Overview {
   sources: SourceCount[]
   flow: { stage: Stage; end: End; count: number }[]
   to_review: number
-  decided_waiting: number
+  pending: number
   best_buys: Product[]
   updated_at: string | null
 }
