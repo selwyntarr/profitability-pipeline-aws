@@ -1,6 +1,6 @@
 """Shared supplier CSV format → canonical product records.
 
-Every source lands CSVs with the same COLUMNS, documented in the README.
+Every source lands CSVs with the same COLUMNS, documented in docs/reference.md.
 parse returns (records, rejects) and never raises on a bad row.
 """
 

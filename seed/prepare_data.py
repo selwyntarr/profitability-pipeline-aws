@@ -1,7 +1,7 @@
 """Build the project's supplier offers, shop catalogue and source feeds.
 
 Downloads the Abt-Buy benchmark into data/raw/ once, then writes the same
-files on every run. The README's "Data" section describes each output.
+files on every run. The "Data" section of docs/reference.md describes each output.
 """
 
 import csv
