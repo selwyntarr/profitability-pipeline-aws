@@ -129,7 +129,8 @@ def build_rows(texts: list[str | None], original_file: str) -> tuple[list[dict],
                 problems.append(Reject(
                     SOURCE, "; ".join(reasons),
                     {"original_file": original_file, "page": number, "original_row": position,
-                     "text": row["text"]}))
+                     "text": row["text"], "price": str(price or ""),
+                     **{field: str(row[field] or "") for field in REQUIRED}}))
                 continue
             needs_review = seen[row["item_number"]] > 1 or not passes_check(row)
             rows.append({
