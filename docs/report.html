@@ -119,7 +119,7 @@
 <section id="capabilities">
   <h2><span class="n">1</span>Capabilities</h2>
   <div class="card">
-    <div class="cap"><b>Four ingestion channels</b><span>— BeautifulSoup scrape of a local supplier website, a dropped semicolon CSV with decimal commas, RFC-822 .eml inbox with CSV attachments, and a paginated API-key-authenticated supplier API polled by Lambda on an EventBridge schedule.</span></div>
+    <div class="cap"><b>Four ingestion channels</b><span>— BeautifulSoup scrape of a local supplier website, a dropped semicolon CSV with decimal commas, a local test inbox (Mailpit) with Excel and PDF price lists attached to real emails, and a paginated API-key-authenticated supplier API polled by Lambda on an EventBridge schedule.</span></div>
     <div class="cap"><b>Real product data</b><span>— the Abt-Buy benchmark from Leipzig University (real product names and shop prices), downloaded once by <code>make seed</code> and never committed.</span></div>
     <div class="cap"><b>Event-driven ETL</b><span>— S3 ObjectCreated → ingest Lambda → DynamoDB Stream → profitability Lambda. No orchestrator; each stage triggers the next.</span></div>
     <div class="cap"><b>Schema normalization</b><span>— every source writes one shared CSV format, parsed into one canonical record with FX conversion; bad rows quarantined with machine-readable reasons.</span></div>
@@ -139,7 +139,7 @@
   <div class="card">
 <pre><code>supplier website ──scrape.py──────► CSV ─┐
 data/drop/*.csv ───read_drop.py───► CSV ─┤
-inbox/*.eml ───────parse_inbox────► CSV ─┼─► s3://raw-supplier-data/{source}/{date}/*.csv
+Mailpit inbox ─────parse_inbox────► CSV ─┼─► s3://raw-supplier-data/{source}/{date}/*.csv
 supplier API ──────poller Lambda──► CSV ─┘        │ S3 ObjectCreated
    (EventBridge rate(5 min) + manual)             ▼
                                      ingest Lambda ── rejects ──► s3://…/rejected/*.jsonl
@@ -167,7 +167,8 @@ supplier API ──────poller Lambda──► CSV ─┘        │ S3 O
       <tr><td><span class="badge buy">scrape</span></td><td>196 Abt-Buy products on a local website, plus one made-up product with no price</td><td class="m">HTML pages with pagination, £1,234.50 prices</td><td>Northgate-Web</td></tr>
       <tr><td><span class="badge nodata">file_drop</span></td><td>195 Abt-Buy products in a dropped CSV, plus one made-up product sent twice</td><td class="m">semicolons, 1.234,50 EUR prices, a repeated row</td><td>Lindenhof-Handel</td></tr>
       <tr><td><span class="badge watch">api</span></td><td>198 Abt-Buy products</td><td class="m">JSON→CSV, USD costs</td><td>Bluewave-Global</td></tr>
-      <tr><td><span class="badge skip">email</span></td><td>196 Abt-Buy products in a price-list CSV inside a real .eml attachment</td><td class="m">GBP costs, MIME attachment</td><td>Harbour-Trading</td></tr>
+      <tr><td><span class="badge skip">email</span></td><td>196 Abt-Buy products in an Excel file attached to an email</td><td class="m">title row above the headings, £1,234.50 prices as text</td><td>Harbour-Trading</td></tr>
+      <tr><td><span class="badge skip">email_pdf</span></td><td>194 Abt-Buy products in a PDF attached to an email</td><td class="m">one table over several pages, repeated headings</td><td>Castle-Supplies</td></tr>
     </table>
   </div>
   <div class="card">
@@ -225,7 +226,7 @@ extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
 <section id="scale">
   <h2><span class="n">7</span>Scale &amp; performance</h2>
   <div class="card">
-    <p>The demo loads 785 supplier offers and one made-up product; a full cold start to a populated dashboard takes a couple of minutes, most of it Docker builds. The API poller emits chunked CSVs (5k rows each), S3 events fan the chunks out to parallel ingest invocations, DynamoDB writes are batched, and <code>make stats</code> reports rows/sec, per-source acceptance and reject rates from the <code>runs</code> table.</p>
+    <p>The demo loads 979 supplier offers and one made-up product; a full cold start to a populated dashboard takes a couple of minutes, most of it Docker builds. The API poller emits chunked CSVs (5k rows each), S3 events fan the chunks out to parallel ingest invocations, DynamoDB writes are batched, and <code>make stats</code> reports rows/sec, per-source acceptance and reject rates from the <code>runs</code> table.</p>
     <div class="note">Honesty note: the production system this recreates processed millions of SKUs on real AWS; the local demonstration uses a dataset of about 1,000 products. The architecture — chunking, fan-out, idempotent batch upserts — is the same shape.</div>
   </div>
 </section>
@@ -235,7 +236,7 @@ extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
   <div class="card tbl-wrap">
     <table>
       <tr><th>Command</th><th>What it does</th></tr>
-      <tr><td class="m">make up / down</td><td>Start/stop LocalStack 4.9 + the four mock containers (docker compose)</td></tr>
+      <tr><td class="m">make up / down</td><td>Start/stop LocalStack 4.9 + the four mock containers and the Mailpit test inbox (docker compose)</td></tr>
       <tr><td class="m">make deploy</td><td>Package Lambda zips (configs vendored YAML→JSON) and <code>tflocal apply</code></td></tr>
       <tr><td class="m">make seed</td><td>Download Abt-Buy once, build supplier offers, practice/final-test parts and mock feeds</td></tr>
       <tr><td class="m">make run-sources</td><td>Fire every source (or run-source-api / -scrape / -email / -file-drop individually)</td></tr>

@@ -29,7 +29,7 @@ DATASET_SHA256 = "b9ff2937d97371b7a00b0a97033213bfbdee24e8f1a0718a41ea8364472a8f
 SEED = "abt-buy-v1"
 SUPPLIERS = {
     "scrape": ("Northgate-Web", "NGW", "GBP", "website.csv"),
-    "email": ("Harbour-Trading", "HBT", "GBP", "pricelist_001.csv"),
+    "email": ("Harbour-Trading", "HBT", "GBP", "pricelist.xlsx"),
     "email_pdf": ("Castle-Supplies", "CTS", "GBP", "pricelist.pdf"),
     "email_scan": ("Oldbridge-Stores", "OBS", "GBP", "pricelist_scan.pdf"),
     "api": ("Bluewave-Global", "BWG", "USD", "api_feed.json"),
@@ -194,7 +194,6 @@ def build(abt: list[dict], buy: list[dict], mapping: list[dict]) -> dict[str, by
         files[f"{part}/shop_catalogue.csv"] = _csv(SHOP_COLUMNS, shop[part])
         files[f"{part}/answers.csv"] = _csv(ANSWER_COLUMNS, part_answers)
     files["feeds/api_feed.json"] = json.dumps(offers["api"]).encode()
-    files["feeds/email/pricelist_001.csv"] = files["offers/email.csv"]
     files["feeds/keepa_seed.json"] = json.dumps(keepa).encode()
     return files
 
@@ -205,10 +204,6 @@ def main() -> None:
     except (OSError, http.client.HTTPException, ValueError) as exc:
         sys.exit(f"ERROR: could not prepare the Abt-Buy dataset: {exc}\n"
                  f"Nothing was written. Connect to the internet and run `make seed` again.")
-    email_dir = os.path.join(DATA_DIR, "feeds", "email")
-    if os.path.isdir(email_dir):
-        for old in os.listdir(email_dir):
-            os.remove(os.path.join(email_dir, old))
     for name, content in files.items():
         _write(os.path.join(DATA_DIR, name), content)
     print(f"wrote {len(files)} files -> {DATA_DIR}")
