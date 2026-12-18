@@ -60,7 +60,7 @@ function Layout() {
       </header>
       <main>
         <Routes>
-          <Route path="/overview" element={<Overview overview={overview} {...page} />} />
+          <Route path="/overview" element={<Overview {...page} />} />
           <Route path="/products" element={<Products grid={grid} setGrid={setGrid} {...page} />} />
           <Route path="/review" element={<Review {...page} />} />
           <Route path="/sources" element={<Sources {...page} />} />

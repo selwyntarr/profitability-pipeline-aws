@@ -1,13 +1,12 @@
 import { useState } from 'react'
-import { gbp, num, plural, PROVENANCE, type Overview as OverviewData, type PageProps } from '../api'
+import { gbp, num, plural, PROVENANCE, useApi, type Overview as OverviewData, type PageProps } from '../api'
 import Flow from '../components/Flow'
 import ProductPanel from '../components/ProductPanel'
 import Status from '../components/Status'
 import Verdict from '../components/Verdict'
 
-type Props = PageProps & { overview: { data: OverviewData | null; error: string | null } }
-
-export default function Overview({ overview: { data, error }, refresh }: Props) {
+export default function Overview({ version, refresh }: PageProps) {
+  const { data, error } = useApi<OverviewData>('/api/overview', version)
   const [open, setOpen] = useState('')
   if (!data) return <Status error={error} refresh={refresh} />
   const count = (test: (f: OverviewData['flow'][number]) => boolean) =>
