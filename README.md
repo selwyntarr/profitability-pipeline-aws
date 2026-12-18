@@ -30,9 +30,10 @@ here on LocalStack with about 1,000 real products and no AWS account.
 capabilities, architecture, profitability model, ops runbook, design decisions.
 
 ```
-scrape (books.toscrape.com) ─┐
-email (.eml attachments) ────┼─► S3 raw ─► ingest λ ─► DynamoDB products
-supplier API (EventBridge) ──┘                             │ stream
+supplier website (scraper) ──┐
+email (.eml attachments) ────┤
+supplier API (EventBridge) ──┼─► S3 raw ─► ingest λ ─► DynamoDB products
+file drop (semicolon CSV) ───┘                             │ stream
                                 mock Keepa + Seller API ◄─ profitability λ ─► SNS new-BUY
                                                            ▼
                                           DynamoDB profitability ─► FastAPI ─► React dashboard
@@ -46,7 +47,7 @@ Prereqs: Docker, Python 3.12+, Node 20.19+ or 22.12+, Terraform, `zip`.
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env
 (cd dashboard/web && npm ci)
-make demo            # seed real data → up → package Lambdas + deploy (tflocal) → fire all 3 sources
+make demo            # seed real data → up → package Lambdas + deploy (tflocal) → fire every source
 make dashboard       # FastAPI :8500 + web :5173  (login demo / demo123)
 ```
 
@@ -55,13 +56,13 @@ make dashboard       # FastAPI :8500 + web :5173  (login demo / demo123)
 
 Useful targets: `make stats` (throughput), `make redrive` (replay DLQs),
 `make test` / `make test-e2e`, `make lint` (Ruff, same pinned version as CI),
-`SCALE=large make run-source-scrape` (all 50 pages instead of 10).
+and [one command per source](#website-api-and-file-drop).
 
 ## What's inside
 
-- **3 sources, one [shared CSV format](#shared-supplier-format)** → one canonical
+- **4 sources, one [shared CSV format](#shared-supplier-format)** → one canonical
   record (FX→GBP, rejects quarantined to S3 with reasons)
-- **Real products**: the [Abt-Buy benchmark](#data) + genuine scrape; supplier costs
+- **Real products**: the [Abt-Buy benchmark](#data); supplier costs
   are synthesized from retail (stated openly — open datasets don't carry supplier costs)
 - **Scoring**: landed cost (freight/duty/import VAT) + real-fee estimates +
   returns/storage allowances → margin, ROI, breakeven, capital @ MOQ →
@@ -100,9 +101,9 @@ same files. The dataset has no barcodes, so the offers have none.
 | `api` | Bluewave-Global | USD |
 | `file_drop` | Lindenhof-Handel | EUR |
 
-Today the pipeline runs the API and email suppliers, with the email price list as a
-CSV attachment, and the scraper still reads books.toscrape.com. The other suppliers'
-offers are ready for sources that don't exist yet. 30 products are sold by two to six
+Today the pipeline runs the website, API, file drop and email suppliers, with the
+email price list as a CSV attachment. The other suppliers' offers are ready for
+sources that don't exist yet. 30 products are sold by two to six
 suppliers at different prices, and the Nikon SB600 flash is sold by all six.
 
 | File under `data/` | Contents |
@@ -138,13 +139,38 @@ rejects a bad row with a reason while the other rows go through.
 | `currency` | A code listed in `config/fx_rates.yml` |
 | `weight_kg` | Unit weight in kilograms |
 | `order_size` | Smallest order, as a whole number of units |
-| `original_file` | File, page or feed the row came from |
+| `original_file` | File, page or feed the row came from. The website, API and file drop give its S3 key |
 | `original_row` | Position in that file, counting the first product as 1 |
 | `needs_review` | `true` if a person should check a value, otherwise `false` |
 
-Only `brand` may be blank. A product's ID is `supplier#item_number`, so two suppliers
+Only `brand` may be blank. If a file has the same supplier and item number twice, the
+first row is kept and the repeat is rejected with a reason. A product's ID is `supplier#item_number`, so two suppliers
 can use the same item number. Without barcodes, market prices and scores are looked up
 by that ID.
+
+## Website, API and file drop
+
+Three suppliers send the same kind of list in different ways. `make run-sources` runs
+them with the email supplier, or run one at a time:
+
+| Command | What it reads | Problem added on purpose |
+|---|---|---|
+| `make run-source-scrape` | A local website on <http://localhost:8103>, 20 products to a page | One made-up product, `NGW-9999`, has no price and is rejected with "missing price" |
+| `make run-source-api` | The supplier API, 100 products to a page | Page 2 fails with a 503 once in every run and is asked for again. The reply lists it under `retried` |
+| `make run-source-file-drop` | `data/drop/lindenhof_offers.csv`, separated by semicolons, with prices like `1.234,50` | One made-up product, `LDH-9999`, is sent twice. It counts once and the repeat is rejected |
+
+Each supplier's own file is kept in S3 as it arrived, under `originals/<source>/<date>/`.
+Only `api/`, `email/`, `file_drop/` and `scrape/` start the ingest Lambda, so storing an
+original doesn't. The originals are uploaded first and the shared CSV last.
+
+The poller tries each page up to three times when the API is down, slow, rate limited or
+returns a 5xx error. Any other refusal, such as a wrong key, fails straight away.
+
+Each command stops with an error and uploads nothing if the website or API stays down, or
+if the dropped file is missing, empty or in another format. A dropped file is refused
+whole if any price, weight or order size uses a decimal point, because `1.234` could then
+mean two different numbers. To try your own file, run
+`.venv/bin/python sources/file_drop/read_drop.py <path>`.
 
 ## Matching
 
@@ -179,8 +205,8 @@ the final test score.
 | `infra/` | Terraform: S3, DynamoDB (+streams/GSIs), Lambdas, EventBridge, SQS, SNS |
 | `lambdas/` | api_poller, ingest, profitability |
 | `shared/pipeline_shared/` | shared-format parser, FX, catalogue matching, profitability math (pure, tested) |
-| `mocks/` | Keepa, Seller API, supplier API (FastAPI, deterministic) |
-| `sources/` | scraper + email inbox tooling |
+| `mocks/` | Keepa, Seller API, supplier API, supplier website (FastAPI, deterministic) |
+| `sources/` | scraper, file drop and email inbox tooling |
 | `seed/` | dataset download and preparation |
 | `dashboard/` | FastAPI API + React/Radix web app |
 | `docs/report.html` | **the full project report** |
