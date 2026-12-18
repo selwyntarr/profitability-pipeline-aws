@@ -14,31 +14,64 @@ from . import fx
 REVIEW_TITLE_SCORE = 0.45
 
 _STOP_WORDS = {"a", "an", "and", "by", "finish", "for", "in", "of", "or", "the", "to", "with"}
-_COLOURS = {c: c for c in (
-    "aqua", "beige", "black", "blue", "bronze", "brown", "cyan", "gold", "green", "grey",
-    "magenta", "orange", "pink", "purple", "red", "silver", "white", "yellow",
-)} | {"blk": "black", "gray": "grey", "graphite": "grey"}
-_PACK_WORDS = {"single": 1, "twin": 2, "double": 2, "triple": 3, "two": 2, "three": 3, "four": 4}
-_PACK = re.compile(
-    rf"\b(\d{{1,4}}|{'|'.join(_PACK_WORDS)})[\s-]*(?:pack|pk|pcs?|pieces?|count|ct)\b"
-    rf"|\b(?:pack|set|box|case)\s+of\s+(\d{{1,4}}|{'|'.join(_PACK_WORDS)})\b")
-_CAPACITY = re.compile(r"\b(\d+(?:\.\d+)?)\s*(gb|tb|mb)\b")
+_SAME = {
+    "single": "1", "twin": "2", "double": "2", "duo": "2", "pair": "2", "two": "2", "triple": "3",
+    "three": "3", "four": "4", "five": "5", "six": "6", "ten": "10", "twelve": "12", "dozen": "12",
+    "first": "1", "second": "2", "third": "3", "fourth": "4", "ii": "2", "iii": "3", "iv": "4",
+    "+": "plus", "usa": "us", "america": "us", "american": "us", "british": "uk", "europe": "eu",
+    "european": "eu", "jp": "japan", "japanese": "japan", "cn": "china", "chinese": "china",
+    "hk": "hong kong", "kr": "korea", "korean": "korea", "au": "australia",
+    "australian": "australia", "canadian": "canada", "indian": "india", "worldwide": "global",
+    "international": "global", "blk": "black", "gray": "grey", "graphite": "grey",
+    "batterie": "battery", "adaptor": "adapter", "kit": "set",
+}
+_COUNT = r"(\d{1,4}|single|twin|double|duo|triple|two|three|four|five|six|ten|twelve)"
+_TRAITS = [(trait, value, re.compile(pattern)) for trait, value, pattern in (
+    ("accessory", "", r"\b(adapter|adaptor|attachment|bag|battery|batterie|bracket|bulb|cable|cap"
+     r"|case|charger|cord|cover|cradle|diffuser|dock|filter|gasket|grip|holder|holster|hood|hose"
+     r"|lamp|lid|manual|mount|nozzle|part|pouch|protector|remote|replacement|seal|skin|sleeve"
+     r"|spare|stand|strap|stylus|tray|tripod)(?:es|s)?\b"),
+    ("condition", "refurbished",
+     r"\b(?:refurb(?:ished)?|renewed|recertified|reconditioned|remanufactured)\b"),
+    ("condition", "used", r"\b(?:used|pre[\s-]?owned|second[\s-]?hand)\b"),
+    ("condition", "open box", r"\bopen(?:ed)?[\s-]?box\b"),
+    ("condition", "damaged", r"\b(?:damaged|faulty|broken|scratched|dented|soiled)\b"),
+    ("condition", "ex-display",
+     r"\bex[\s-]?(?:display|demo)\b|\b(?:display|demo)[\s-](?:unit|model|item)\b"),
+    ("condition", "graded", r"\bgrade[\s-]?[a-d]\b|\b[a-d][\s-]?(?:grade|stock)\b"),
+    ("condition", "returned", r"\breturn(?:s|ed)?\b"),
+    ("pack size", "", rf"\b{_COUNT}[\s-]*(?:pack|pk|pcs?|pieces?|count|ct|sets?|units?)\b"),
+    ("pack size", "", rf"\b(?:pack|set|box|case|lot|bundle|carton)\s+of\s+{_COUNT}\b"),
+    ("quantity", "", r"\b(?:qty|quantity)[\s:]*(\d{1,4})\b"),
+    ("quantity", "", r"(?<![\w.])(\d{1,2}|100)\s?x(?!\w)(?![\s-]*(?:optical|opt|digital|dig|zoom"
+     r"|high|speed|magnif\w*|cd|dvd|blu)\b)(?!\s*[\d.]++(?!\s?(?:ml|cl|l|g|kg|oz)\b))"),
+    ("quantity", "", r"(?<![\w.-])(?<!\d )x\s?(\d{1,2}|100)(?![\w.])"),
+    ("quantity", "", r"\b(pair|dozen)s?\b"),
+    ("quantity", "", r"\b(set|kit|bundle|lot|bulk|wholesale)s?\b"),
+    ("quantity", "multipack", r"\bmulti[\s-]?(?:pack|buy)s?\b"),
+    ("region", "", r"\b(usa?|uk|eu|jp|cn|hk|kr|au|america|american|british|europe|european|japan"
+     r"|japanese|china|chinese|hong kong|korea|korean|australia|australian|canada|canadian|india"
+     r"|indian|global|worldwide|international)\b"),
+    ("version", "", r"\b(?:v|ver|version|mk|mark|gen|generation|rev|revision)[\s.-]*(1?\d)\b"),
+    ("version", "", r"\b(\d{1,2})(?:st|nd|rd|th)[\s-]*gen(?:eration)?\b"),
+    ("version", "", r"\b(first|second|third|fourth)[\s-]*gen(?:eration)?\b"),
+    ("version", "", r"\b(ii|iii|iv|pro|mini|plus|max|lite|ultra|xl)\b"),
+    ("version", "", r"(\+)(?![\w/+-])"),
+    ("version", "", r"(?<![\d.])(20[0-3]\d)(?![\w.])"),
+    ("version", "", r"\b(limited|special) edition\b"),
+    ("colour", "", r"\b(aqua|beige|black|blk|blue|bronze|brown|cyan|gold|graphite|gray|green|grey"
+     r"|magenta|orange|pink|purple|red|silver|white|yellow)\b"),
+    ("capacity", "", r"\b((?:\d+\s*x\s*)?\d+(?:\.\d+)?\s*(?:gb|tb|mb))\b"),
+)]
+_MAY_BE_UNSTATED = {"colour", "capacity"}
+_ONE_IN_COMMON = {"accessory", "capacity"}
 _NOT_A_MODEL = re.compile(
     r"\d{1,6}(?:x|k|v|w|mm|cm|m|ft|in|inch|lb|kg|g|oz|hz|khz|mhz|ghz|gb|tb|mb|rpm|mah|ms|ml|disc"
     r"|port|line|pack|channel|hour|watt|way|cup|speed|pc|pcs|pk|ct|st|nd|rd|th)"
+    r"|\d{1,4}x\d{1,4}(?:gb|tb|mb|mm|cm|m|in|ml|g)?"
     r"|(?:480|576|720|1080)[ip]|80211[a-z]*|(?:19|20)\d\d"
     r"|(?:cat|core|ddr|gen|mark|mk|mp|mpeg|ps|series|type|usb|v|ver|version|vol)\d{1,2}")
 _RATIO = re.compile(r"\d[.:/]\d|^f/", re.I)
-_ACCESSORY = re.compile(
-    r"\b(adapter|adaptor|bag|battery|batterie|bracket|bulb|cable|cap|case|charger|cord|cover|cradle|diffuser|dock"
-    r"|filter|grip|holder|holster|hood|lamp|mount|pouch|protector|remote|replacement|skin|sleeve|stand|strap|stylus"
-    r"|tripod)(?:es|s)?\b")
-_CONDITIONS = {
-    "refurbished": re.compile(
-        r"\b(?:refurb(?:ished)?|renewed|recertified|reconditioned|remanufactured)\b"),
-    "used": re.compile(r"\b(?:used|pre[\s-]?owned|second[\s-]?hand)\b"),
-    "open box": re.compile(r"\bopen(?:ed)?[\s-]?box\b"),
-}
 _OTHER_PRODUCT = re.compile(r"\b(?:for|fits|replaces|compatible|works|requires|with)\b", re.I)
 
 
@@ -105,6 +138,19 @@ def _same_series(a: str, b: str) -> bool:
     return prefix_a == prefix_b and (len(prefix_a) >= 2 or len(a) == len(b))
 
 
+def _traits(text: str) -> dict[str, set[str]]:
+    """Find what a name says about quantity, region, version, condition and so on."""
+    text = re.sub(r"\b([a-z])\.(?=[a-z]\b)", r"\1", text.lower().replace("\u00d7", "x"))
+    found = defaultdict(set)
+    for trait, value, pattern in _TRAITS:
+        for match in pattern.finditer(text):
+            stated = value or re.sub(r"\s+", "" if trait == "capacity" else " ", match[1])
+            found[trait].add(_SAME.get(stated, stated))
+    found["pack size"].discard("1")
+    found["quantity"].discard("1")
+    return found
+
+
 def _price_gbp(row: dict) -> float | None:
     try:
         price = float(row.get("price") or "")
@@ -130,33 +176,25 @@ class _Product:
         before_model = name[:len(name) - len(self.model)]
         self.made_for = {k for part in _OTHER_PRODUCT.split(before_model)[1:]
                          for found in _models(part) for k in found}
-        self.accessories = {w.replace("batterie", "battery").replace("adaptor", "adapter")
-                            for w in _ACCESSORY.findall(name.lower())}
-        self.conditions = {c for c, words in _CONDITIONS.items() if words.search(name.lower())}
         self.described = {k: v for found in _models(description) for k, v in found.items()}
-        texts = (name.lower(), description.lower())
-        self.colours = self._first(texts, lambda t: {_COLOURS[w] for w in _words(t) if w in _COLOURS})
-        self.capacities = self._first(texts, lambda t: set(_CAPACITY.findall(t)))
-        self.packs = self._first(texts, lambda t: {
-            _PACK_WORDS.get(n) or int(n) for found in _PACK.findall(t) for n in found if n}) - {1}
+        text = re.sub(rf"\b{re.escape(brand)}\b", " ", name, count=1, flags=re.I) if brand else name
+        for word in self.whole.values():
+            if re.search(r"\d", word):
+                text = text.replace(word.rstrip("+"), "_")
+        self.traits, described = _traits(text), _traits(description)
+        for trait in ("pack size", "colour", "capacity"):
+            self.traits[trait] = self.traits[trait] or described[trait]
 
-    @staticmethod
-    def _first(texts, find):
-        return next(filter(None, map(find, texts)), set())
-
-    def difference(self, other: "_Product") -> str:
-        if bool(self.accessories) != bool(other.accessories):
-            return f"only one looks like an accessory ({', '.join(sorted(self.accessories | other.accessories))})"
-        if self.accessories and not self.accessories & other.accessories:
-            return "they look like different accessories"
-        if self.conditions != other.conditions:
-            return f"only one is {sorted(self.conditions ^ other.conditions)[0]}"
-        if self.colours and other.colours and self.colours != other.colours:
-            return "the colour is different"
-        if self.capacities and other.capacities and not self.capacities & other.capacities:
-            return "the capacity is different"
-        if self.packs != other.packs:
-            return "the pack size is different"
+    def difference(self, shop: "_Product") -> str:
+        """Say which trait differs between a supplier's product and a shop product."""
+        for trait in dict.fromkeys(trait for trait, _, _ in _TRAITS):
+            ours, theirs = self.traits[trait], shop.traits[trait]
+            if ours == theirs or (trait in _MAY_BE_UNSTATED and not (ours and theirs)):
+                continue
+            if trait in _ONE_IN_COMMON and ours & theirs:
+                continue
+            supplier_says, shop_says = (" and ".join(sorted(t)) or "nothing" for t in (ours, theirs))
+            return f"the {trait} differs: the supplier says {supplier_says}, the shop says {shop_says}"
         return ""
 
 

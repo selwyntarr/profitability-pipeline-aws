@@ -65,7 +65,7 @@ def test_shop_product_listing_a_longer_model_number_needs_review():
 
 @pytest.mark.parametrize("offer, listed, difference", [
     ("Acme Black Flash - XB600", "Acme White Flash - XB600", "colour"),
-    ("Acme Ink Twin Pack - XB600", "Acme Ink - XB600", "pack size"),
+    ("Acme Ink Twin Pack - XB600", "Acme Ink - XB600", "the pack size differs: the supplier says 2, the shop says nothing"),
     ("Acme Ink - XB600", "Acme Ink (Pack of 3) - XB600", "pack size"),
     ("Acme 2GB Card - XB600", "Acme 4 GB Card - XB600", "capacity"),
     ("Acme Ink Black", "Acme Ink Black Pack of 3", "")])
@@ -95,16 +95,16 @@ def test_a_weak_shared_code_is_not_matched(offer, listed, brand):
 
 
 @pytest.mark.parametrize("offer, reason", [
-    ("Acme Soft Case - XB600", "accessory (case)"),
-    ("Acme Spare Batteries - XB600", "accessory (battery)"),
-    ("Acme Flash XB600 Lens Cap", "accessory (cap)"),
+    ("Acme Soft Case - XB600", "the accessory differs: the supplier says case, the shop says nothing"),
+    ("Acme Spare Batteries - XB600", "says battery"),
+    ("Acme Flash XB600 Lens Cap", "says cap"),
     ("Acme Battery Pack For XB-600 - XB600", "made for that model"),
     ("Acme Wrist Band For XB-600 - XB600", "made for that model"),
-    ("Acme Flash XB600 Refurbished", "only one is refurbished"),
-    ("Acme Renewed Flash - XB600", "only one is refurbished"),
-    ("Acme Used Flash - XB600", "only one is used"),
-    ("Acme Pre-Owned Flash - XB600", "only one is used"),
-    ("Acme Flash (Open Box) - XB600", "only one is open box")])
+    ("Acme Flash XB600 Refurbished", "says refurbished"),
+    ("Acme Renewed Flash - XB600", "says refurbished"),
+    ("Acme Used Flash - XB600", "says used"),
+    ("Acme Pre-Owned Flash - XB600", "says used"),
+    ("Acme Flash (Open Box) - XB600", "says open box")])
 def test_an_accessory_or_another_condition_needs_review(offer, reason):
     listed = "Acme Speedlight XB-600 AF Flash Light"
     result = match(offer, shop("1", listed))
@@ -112,6 +112,59 @@ def test_an_accessory_or_another_condition_needs_review(offer, reason):
     assert result["match_reason"].startswith("Same model number: XB600, but")
     assert reason in result["match_reason"]
     assert match(listed, shop("1", offer))["outcome"] != "matched"
+
+
+DRILL = "Acme Drill AD5500"
+
+
+@pytest.mark.parametrize("trait, offer, listed", [
+    *(("quantity", f"{DRILL} {words}", DRILL) for words in (
+        "4x", "x2", "(x3)", "\u00d72", "4x 500ml", "Multipack", "Bundle", "Value Bundle",
+        "Wholesale Lot", "Set", "Kit", "Pair", "Qty 5", "- 4x")),
+    *(("pack size", f"{DRILL} {words}", DRILL) for words in (
+        "Twin Set", "Wholesale Lot of 10", "Pack of Two", "12 Count")),
+    *(("region", f"{DRILL} {words}", DRILL) for words in ("US", "U.K.", "EU Plug", "Japan Version")),
+    *(("region", f"Acme Phone V300 {words}", "Acme Phone V300 EU") for words in (
+        "US", "UK", "Japan Version")),
+    *(("version", f"{DRILL} {words}", DRILL) for words in (
+        "V2", "v2.0", "Mk II", "2nd Gen", "Gen 3", "II", "Pro", "Mini", "Plus", "+", "2021", "- V2")),
+    ("version", f"{DRILL} V2", f"{DRILL} V3"),
+    *(("condition", f"{DRILL} {words}", DRILL) for words in (
+        "Damaged", "Display Unit", "Ex-Display", "B-Grade", "Grade A Return", "Returned")),
+    ("condition", f"{DRILL} Used", f"{DRILL} Damaged"),
+    ("capacity", "Acme 2x4GB Memory - MM400", "Acme 4GB Memory - MM400")])
+def test_a_trait_that_differs_needs_review_in_both_directions(trait, offer, listed):
+    for name, shop_name in ((offer, listed), (listed, offer)):
+        result = match(name, shop("1", shop_name))
+        assert result["outcome"] == "needs_review"
+        assert f"the {trait} differs: the supplier says" in result["match_reason"]
+
+
+@pytest.mark.parametrize("offer, listed", [
+    ("Acme Knife Set - KS100", "Acme KS100 Kitchen Knife Set"),
+    ("Acme Speaker Pair - LS2200", "Acme LS-2200 Speakers (Pair)"),
+    ("Acme Drill 2x - AD5500", "Acme AD5500 Drill x2"),
+    ("Acme Multi-Pack Ink - IK200", "Acme IK200 Multipack Ink"),
+    ("Acme Ink 2-Pack - IK200", "Acme IK200 Ink (Pack of 2)"),
+    ("Acme Phone V300 US", "Acme V300 Phone USA Version"),
+    ("Acme Router NR1200 V2", "Acme NR1200 Router Version 2"),
+    ("Acme Phone 2nd Gen - PH200", "Acme PH200 Phone Generation 2"),
+    ("Acme Pro Drill - AD5500", "Acme AD5500 Drill Pro"),
+    ("Acme Mini Speaker - MS200", "Acme MS-200 Mini Speaker"),
+    ("Acme Plus Router - NR1200", "Acme NR1200+ Router"),
+    ("Acme Camera 4x Optical Zoom - CZ400", "Acme CZ400 Camera"),
+    ("Acme Binoculars 10x42 - BN100", "Acme BN100 Binoculars"),
+    ("Acme Monitor 1920 x 1080 - MN240", "Acme MN240 Monitor"),
+    ("Acme Memory 2x4 GB - MM400", "Acme MM400 Memory 2x4GB"),
+    ("Acme Headset - HS200", "Acme HS200 Headset")])
+def test_ordinary_words_and_shared_traits_still_match_in_both_directions(offer, listed):
+    for name, shop_name in ((offer, listed), (listed, offer)):
+        assert match(name, shop("1", shop_name))["outcome"] == "matched"
+
+
+def test_a_brand_that_is_also_a_trait_word_is_not_a_trait():
+    listed = shop("1", "UM560 Modem", "US Robotics")
+    assert match("US Robotics Modem - UM560", listed, brand="US")["outcome"] == "matched"
 
 
 @pytest.mark.parametrize("offer, listed", [
