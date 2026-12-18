@@ -20,7 +20,6 @@ app = FastAPI(title="mock-spapi")
 class FeesRequest(BaseModel):
     ident: str
     price_gbp: float
-    weight_kg: float = 0.5
 
 
 @app.get("/health")
@@ -30,7 +29,7 @@ def health():
 
 @app.post("/products/fees/v0/feesEstimate")
 def fees_estimate(req: FeesRequest):
-    return marketsim.fees_estimate(req.ident, req.price_gbp, req.weight_kg)
+    return marketsim.fees_estimate(req.ident, req.price_gbp)
 
 
 @app.get("/listings/restrictions")

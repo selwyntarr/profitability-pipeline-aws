@@ -2,8 +2,8 @@
 
 GET /product?ident=<ident>  ->  price, 90d avg, sales rank, units_sold_30d, offers
 Unknown identifiers (deterministic ~20%) return 404, like a product Keepa
-has never tracked. Prices come from the seed file written by make seed
-(data/feeds/keepa_seed.json), mounted into the container.
+has never tracked. make seed writes the price of every priced shop product to
+data/feeds/keepa_seed.json, so those are always known.
 """
 
 import json

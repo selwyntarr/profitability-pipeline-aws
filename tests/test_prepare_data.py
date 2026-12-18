@@ -128,6 +128,13 @@ def test_shop_price_is_left_blank_when_the_dataset_has_none(seed):
     assert set(prices) == {("80.50", "USD"), ("", "")}
 
 
+def test_sales_data_covers_every_shop_product_with_a_price(seed):
+    prepare_data.main()
+    feed = json.loads((seed / "feeds" / "keepa_seed.json").read_text())
+    priced = {r["shop_id"] for r in read(seed / "shop_catalogue.csv") if r["price"]}
+    assert feed == {shop_id: {"price_gbp": 63.59} for shop_id in priced}
+
+
 @pytest.mark.parametrize("content", [None, b"<html>sign in to the wifi</html>"])
 def test_failed_download_stops_with_a_message_and_no_files(seed, monkeypatch, content):
     def urlopen(*args, **kwargs):
