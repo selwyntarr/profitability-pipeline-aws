@@ -113,13 +113,13 @@
 <header class="hero">
   <div class="eyebrow">Source of truth · v1</div>
   <h1>Profitability Pipeline — China suppliers → UK Amazon, on LocalStack</h1>
-  <p class="lede">A full recreation of a production sourcing pipeline: three supplier data channels land CSVs in S3, an event-driven Lambda chain normalizes, enriches with market data, and scores every product for UK profitability — surfaced in a React dashboard. Every AWS piece runs locally in LocalStack; no AWS account required. This report is the project's source of truth; the README is the quickstart.</p>
+  <p class="lede">A full recreation of a production sourcing pipeline: four supplier data channels land CSVs in S3, an event-driven Lambda chain normalizes, enriches with market data, and scores every product for UK profitability — surfaced in a React dashboard. Every AWS piece runs locally in LocalStack; no AWS account required. This report is the project's source of truth; the README is the quickstart.</p>
 </header>
 
 <section id="capabilities">
   <h2><span class="n">1</span>Capabilities</h2>
   <div class="card">
-    <div class="cap"><b>Three ingestion channels</b><span>— real BeautifulSoup scrape of books.toscrape.com, RFC-822 .eml inbox with CSV attachments, and a paginated API-key-authenticated supplier API polled by Lambda on an EventBridge schedule.</span></div>
+    <div class="cap"><b>Four ingestion channels</b><span>— BeautifulSoup scrape of a local supplier website, a dropped semicolon CSV with decimal commas, RFC-822 .eml inbox with CSV attachments, and a paginated API-key-authenticated supplier API polled by Lambda on an EventBridge schedule.</span></div>
     <div class="cap"><b>Real product data</b><span>— the Abt-Buy benchmark from Leipzig University (real product names and shop prices), downloaded once by <code>make seed</code> and never committed.</span></div>
     <div class="cap"><b>Event-driven ETL</b><span>— S3 ObjectCreated → ingest Lambda → DynamoDB Stream → profitability Lambda. No orchestrator; each stage triggers the next.</span></div>
     <div class="cap"><b>Schema normalization</b><span>— every source writes one shared CSV format, parsed into one canonical record with FX conversion; bad rows quarantined with machine-readable reasons.</span></div>
@@ -137,7 +137,8 @@
 <section id="architecture">
   <h2><span class="n">2</span>Architecture &amp; ETL</h2>
   <div class="card">
-<pre><code>books.toscrape.com ──scraper.py───► CSV ─┐   (real scrape)
+<pre><code>supplier website ──scrape.py──────► CSV ─┐
+data/drop/*.csv ───read_drop.py───► CSV ─┤
 inbox/*.eml ───────parse_inbox────► CSV ─┼─► s3://raw-supplier-data/{source}/{date}/*.csv
 supplier API ──────poller Lambda──► CSV ─┘        │ S3 ObjectCreated
    (EventBridge rate(5 min) + manual)             ▼
@@ -154,7 +155,7 @@ supplier API ──────poller Lambda──► CSV ─┘        │ S3 O
                                 DynamoDB profitability (+ verdict-index GSI)
                                           ▼
                           FastAPI dashboard API ──► React + Radix dashboard</code></pre>
-    <p>Seven logical stages: <b>Extract</b> (three channels) → <b>Land</b> (immutable raw zone, partitioned by source and date — replaying it rebuilds everything downstream) → <b>Transform</b> (one parser for the shared format; validation, type coercion, FX→GBP, idempotent dedupe on <code>(supplier, identifier)</code>) → <b>Canonical store</b> → <b>Enrich</b> → <b>Score</b> → <b>Report</b>. The dashboard is a pure consumer; every business rule lives in the pipeline.</p>
+    <p>Seven logical stages: <b>Extract</b> (four channels) → <b>Land</b> (immutable raw zone, partitioned by source and date — replaying it rebuilds everything downstream) → <b>Transform</b> (one parser for the shared format; validation, type coercion, FX→GBP, idempotent dedupe on <code>(supplier, identifier)</code>) → <b>Canonical store</b> → <b>Enrich</b> → <b>Score</b> → <b>Report</b>. The dashboard is a pure consumer; every business rule lives in the pipeline.</p>
   </div>
 </section>
 
@@ -163,7 +164,8 @@ supplier API ──────poller Lambda──► CSV ─┘        │ S3 O
   <div class="card tbl-wrap">
     <table>
       <tr><th>Source</th><th>Data</th><th>Format quirks it contributes</th><th>Supplier persona</th></tr>
-      <tr><td><span class="badge buy">scrape</span></td><td>books.toscrape.com — real HTTP crawl (pagination, detail pages, price/stock parsing), a site explicitly built to be scraped</td><td class="m">GBP prices, hex UPCs as item numbers</td><td>Books-Wholesale-UK</td></tr>
+      <tr><td><span class="badge buy">scrape</span></td><td>196 Abt-Buy products on a local website, plus one made-up product with no price</td><td class="m">HTML pages with pagination, £1,234.50 prices</td><td>Northgate-Web</td></tr>
+      <tr><td><span class="badge nodata">file_drop</span></td><td>195 Abt-Buy products in a dropped CSV, plus one made-up product sent twice</td><td class="m">semicolons, 1.234,50 EUR prices, a repeated row</td><td>Lindenhof-Handel</td></tr>
       <tr><td><span class="badge watch">api</span></td><td>198 Abt-Buy products</td><td class="m">JSON→CSV, USD costs</td><td>Bluewave-Global</td></tr>
       <tr><td><span class="badge skip">email</span></td><td>196 Abt-Buy products in a price-list CSV inside a real .eml attachment</td><td class="m">GBP costs, MIME attachment</td><td>Harbour-Trading</td></tr>
     </table>
@@ -223,7 +225,7 @@ extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
 <section id="scale">
   <h2><span class="n">7</span>Scale &amp; performance</h2>
   <div class="card">
-    <p>The demo loads 394 supplier offers + 200 scraped books; a full cold start to a populated dashboard takes a couple of minutes, most of it Docker builds. <code>SCALE=large</code> scrapes all 1,000 books. The API poller emits chunked CSVs (5k rows each), S3 events fan the chunks out to parallel ingest invocations, DynamoDB writes are batched, and <code>make stats</code> reports rows/sec, per-source acceptance and reject rates from the <code>runs</code> table.</p>
+    <p>The demo loads 785 supplier offers and one made-up product; a full cold start to a populated dashboard takes a couple of minutes, most of it Docker builds. The API poller emits chunked CSVs (5k rows each), S3 events fan the chunks out to parallel ingest invocations, DynamoDB writes are batched, and <code>make stats</code> reports rows/sec, per-source acceptance and reject rates from the <code>runs</code> table.</p>
     <div class="note">Honesty note: the production system this recreates processed millions of SKUs on real AWS; the local demonstration uses a dataset of about 1,000 products. The architecture — chunking, fan-out, idempotent batch upserts — is the same shape.</div>
   </div>
 </section>
@@ -233,10 +235,10 @@ extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
   <div class="card tbl-wrap">
     <table>
       <tr><th>Command</th><th>What it does</th></tr>
-      <tr><td class="m">make up / down</td><td>Start/stop LocalStack 4.9 + the three mock containers (docker compose)</td></tr>
+      <tr><td class="m">make up / down</td><td>Start/stop LocalStack 4.9 + the four mock containers (docker compose)</td></tr>
       <tr><td class="m">make deploy</td><td>Package Lambda zips (configs vendored YAML→JSON) and <code>tflocal apply</code></td></tr>
       <tr><td class="m">make seed</td><td>Download Abt-Buy once, build supplier offers, practice/final-test parts and mock feeds</td></tr>
-      <tr><td class="m">make run-sources</td><td>Fire all three sources (or run-source-api / -scrape / -email individually)</td></tr>
+      <tr><td class="m">make run-sources</td><td>Fire every source (or run-source-api / -scrape / -email / -file-drop individually)</td></tr>
       <tr><td class="m">make demo</td><td>Cold start: seed → up → deploy → run-sources</td></tr>
       <tr><td class="m">make dashboard</td><td>FastAPI on :8500 + Vite dev server on :5173</td></tr>
       <tr><td class="m">make stats</td><td>Throughput report from the runs table</td></tr>
@@ -266,7 +268,7 @@ extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
       <tr><td>DynamoDB only</td><td>Key-value + stream access patterns; RDS is LocalStack-Pro-only</td></tr>
       <tr><td>Simple VAT model</td><td>Import VAT in landed cost, gross sale price — deterministic ballpark matching the original pipeline, stated in the model card</td></tr>
       <tr><td>Deterministic mocks (seeded hash)</td><td>Stable demos, reproducible tests, no shared state between containers; real-data override hook retained</td></tr>
-      <tr><td>Scrape target is books.toscrape.com</td><td>Real scraping mechanics without ToS violations or anti-bot flakiness a portfolio repo can't afford</td></tr>
+      <tr><td>Scrape target is a local supplier website</td><td>Real scraping mechanics that work offline and give the same result every run</td></tr>
       <tr><td>Configs vendored YAML→JSON into zips</td><td>Zero third-party deps inside Lambdas (stdlib + boto3 only)</td></tr>
       <tr><td>LocalStack pinned to 4.9</td><td>2026.x images require an auth token; 4.x is the last fully-community line</td></tr>
       <tr><td>Lambda→mock networking</td><td><code>LAMBDA_DOCKER_NETWORK=profit-net</code> puts Lambda containers on the compose network so they reach mocks by hostname</td></tr>

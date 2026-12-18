@@ -26,7 +26,8 @@ def test_poller_fails_and_lands_nothing_when_the_feed_is_missing(monkeypatch):
         raise urllib.error.HTTPError("http://supplier", 503, "feed not found", None, None)
 
     monkeypatch.setattr(poller.urllib.request, "urlopen", urlopen)
-    with pytest.raises(urllib.error.HTTPError, match="503"):
+    monkeypatch.setattr(poller.time, "sleep", lambda seconds: None)
+    with pytest.raises(RuntimeError, match="attempt 3 of 3: HTTP Error 503"):
         poller.handler({}, None)
     poller.s3.put_object.assert_not_called()
 
