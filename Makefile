@@ -88,8 +88,7 @@ compare-scans: ## Make scanned price lists and score both readers on them
 	$(VENV)/python sources/scan_reader/compare_scans.py
 
 dashboard:     ## Run dashboard API + web dev server
-	cd dashboard/web && npm run dev &
-	set -a && . ./.env && set +a && $(VENV)/python -m uvicorn dashboard.api.main:app --reload --port 8500
+	@set -a && . ./.env && set +a && exec $(VENV)/python scripts/run_dashboard.py
 
 folio:         ## Run the local ticket planner (http://127.0.0.1:8772)
 	cd folio && python3 server.py
