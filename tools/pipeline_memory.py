@@ -7,7 +7,6 @@ import hashlib
 import json
 import re
 import sqlite3
-import sys
 from collections import defaultdict
 from datetime import date, datetime
 from pathlib import Path

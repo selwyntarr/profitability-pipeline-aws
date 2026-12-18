@@ -68,7 +68,7 @@ def parse_api(text: str):
 def parse_email(text: str):
     """email/ CSVs: 'Item No.','Description','EAN Code','FOB Price USD','Weight (KG)','MOQ'"""
     records, rejects = [], []
-    lines = [l for l in text.splitlines() if l.strip()]
+    lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
         return records, rejects
     reader = csv.DictReader(io.StringIO("\n".join(lines)))

@@ -7,11 +7,9 @@ import hashlib
 import json
 import os
 import re
-import sys
 import tempfile
 from pathlib import Path
 
-sys.dont_write_bytecode = True
 from pipeline_memory import ROOT, read_sources, validate
 
 

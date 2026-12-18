@@ -4,7 +4,7 @@ export AWS_DEFAULT_REGION ?= eu-west-2
 SCALE ?= demo
 
 .PHONY: up down deploy seed run-sources run-source-api run-source-scrape run-source-email \
-        demo stats test redrive dashboard folio clean
+        demo stats test lint redrive dashboard folio clean
 
 up:            ## Start LocalStack + mock services
 	docker compose up -d --build
@@ -43,6 +43,9 @@ test:          ## Unit tests (no AWS needed)
 
 test-e2e:      ## End-to-end tests against running LocalStack
 	$(VENV)/python -m pytest tests/e2e -x -q
+
+lint:          ## Lint Python with Ruff
+	$(VENV)/python -m ruff check .
 
 dashboard:     ## Run dashboard API + web dev server
 	cd dashboard/web && npm run dev &
