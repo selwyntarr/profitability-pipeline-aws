@@ -67,14 +67,18 @@ def _record(row: dict) -> CanonicalProduct:
 
 def parse(source: str, text: str):
     """Parse one file in the shared format; source labels its rejects."""
-    records, rejects = [], []
+    records, rejects = {}, []
     reader = csv.DictReader(io.StringIO(text, newline=""))
     while True:
         row = {}
         try:
             row = next(reader)
-            records.append(_record(row))
+            record = _record(row)
+            first = records.setdefault(record.product_id, record)
+            if first is not record:
+                raise ValueError(
+                    f"repeats the item in row {first.original_row} of {first.original_file}")
         except StopIteration:
-            return records, rejects
+            return list(records.values()), rejects
         except (ValueError, csv.Error) as exc:
             rejects.append(Reject(source, str(exc), row))

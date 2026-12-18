@@ -21,18 +21,24 @@ seed:          ## Prepare datasets and mock seeds
 	$(VENV)/python seed/prepare_data.py
 
 run-source-api:    ## Trigger the API poller Lambda manually
-	@$(VENV)/awslocal lambda invoke --function-name api-poller --payload '{}' --query FunctionError --output text /dev/null \
-		| grep -qx None || { echo "api-poller failed" >&2; exit 1; }
-	@echo "api-poller invoked"
+	@reply=$$(mktemp); \
+	error=$$($(VENV)/awslocal lambda invoke --function-name api-poller --payload '{}' --query FunctionError --output text "$$reply"); \
+	cat "$$reply"; echo; rm -f "$$reply"; \
+	[ "$$error" = None ] || { echo "api-poller failed" >&2; exit 1; }
 
-run-source-scrape: ## Run the real scraper -> CSV -> S3
+run-source-scrape: ## Scrape the supplier website -> CSV -> S3
 	$(VENV)/python sources/scraper/scrape.py
 
 run-source-email:  ## Generate supplier emails, parse inbox -> CSV -> S3
 	$(VENV)/python sources/email_ingest/generate_emails.py
 	$(VENV)/python sources/email_ingest/parse_inbox.py
 
-run-sources: run-source-api run-source-scrape run-source-email  ## Fire all three sources
+.PHONY: run-source-file-drop
+run-source-file-drop: ## Drop the supplier's file, read it -> CSV -> S3
+	$(VENV)/python sources/file_drop/make_drop.py
+	$(VENV)/python sources/file_drop/read_drop.py
+
+run-sources: run-source-api run-source-scrape run-source-email run-source-file-drop  ## Fire every source
 
 stats:         ## Pipeline throughput stats
 	$(VENV)/python scripts/stats.py

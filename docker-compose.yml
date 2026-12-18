@@ -36,6 +36,12 @@ services:
       - SUPPLIER_API_KEY=${SUPPLIER_API_KEY:-demo-supplier-key}
     volumes: ["./data/feeds:/feeds:ro"]
 
+  supplier-site:
+    build: { context: ./mocks, args: { APP: supplier_site } }
+    container_name: profit-supplier-site
+    ports: ["8103:8000"]
+    volumes: ["./data/offers:/offers:ro"]
+
 networks:
   default:
     name: profit-net

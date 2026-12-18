@@ -70,3 +70,13 @@ def test_file_in_another_format_is_rejected_with_the_missing_columns():
     records, rejects = normalize.parse("email", "sku,title\n1,Widget\n")
     assert records == []
     assert rejects[0].reason.startswith("missing columns: supplier")
+
+
+def test_repeated_item_is_kept_once_and_reported():
+    other_supplier = {**GOOD, "supplier": "Other-Supplier"}
+    repeat = {**GOOD, "price": "9.99", "original_row": "8"}
+    records, rejects = normalize.parse("api", to_csv(GOOD, other_supplier, repeat))
+    assert [(r.product_id, r.unit_cost_original) for r in records] == [
+        ("Test-Supplier#TST-1", 4.2), ("Other-Supplier#TST-1", 4.2)]
+    assert [(r.reason, r.row) for r in rejects] == [
+        ("repeats the item in row 7 of list.csv", repeat)]
