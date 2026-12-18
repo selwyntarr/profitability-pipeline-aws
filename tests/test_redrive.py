@@ -28,6 +28,10 @@ class FakeAws:
     def get_queue_url(self, QueueName):
         return {"QueueUrl": QueueName}
 
+    def get_queue_attributes(self, QueueUrl, AttributeNames):
+        left = len(self.messages) if QueueUrl == "profitability-dlq" else 0
+        return {"Attributes": dict(zip(AttributeNames, ("0", str(left)), strict=True))}
+
     def receive_message(self, QueueUrl, **kwargs):
         waiting, self.unseen = getattr(self, "unseen", self.messages), []
         if QueueUrl != "profitability-dlq":
@@ -62,8 +66,9 @@ def redrive(monkeypatch, message, **state):
     return aws
 
 
-def test_a_failed_stream_batch_is_read_again_and_replayed(monkeypatch):
+def test_a_failed_stream_batch_is_read_again_and_replayed(monkeypatch, capsys):
     aws = redrive(monkeypatch, BATCH)
+    assert "1 events replayed, 0 left in the queues" in capsys.readouterr().out
     [(function, event)] = aws.invoked
     assert function == "profitability"
     assert [r["dynamodb"]["Keys"]["product_id"]["S"] for r in event["Records"]] == [
@@ -79,7 +84,10 @@ def test_a_failed_upload_event_is_replayed_as_it_was(monkeypatch, message):
 
 
 @pytest.mark.parametrize("state", [{"pages": None}, {"pages": [[record(9)]]}, {"error": "Unhandled"}])
-def test_a_batch_that_cannot_be_replayed_stays_in_the_queue(monkeypatch, state):
+def test_a_batch_that_cannot_be_replayed_stays_in_the_queue_and_is_counted(monkeypatch, capsys, state):
     aws = redrive(monkeypatch, BATCH, **state)
+    printed = capsys.readouterr().out
+    assert "0 events replayed, 1 left in the queues" in printed
+    assert "profitability-dlq: 1." in printed
     assert aws.messages == [BATCH]
     assert len(aws.invoked) == ("error" in state)
