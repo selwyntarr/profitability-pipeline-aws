@@ -105,16 +105,19 @@ The model needs an Apple silicon Mac. After the download, no network is used.
   made-up products in `sources/scan_reader/example_products.csv`. They are the same on
   every run, and each page has one unit price too smudged to read.
 - **Row check:** unit price × pack size must equal the printed pack price, and the unit
-  price must be between 0.10 and 5,000. A row that fails, has an unreadable value or
-  repeats an item number gets `needs_review`. If only the unit price is unreadable, pack
-  price ÷ pack size is suggested, still marked for review. With no usable price, the row
-  is reported as a problem. Misread names can't be checked this way.
+  price must be between 0.10 and 5,000. A row that fails, has an
+  unreadable price or repeats an item number gets `needs_review`. If only the unit price is unreadable, pack
+  price ÷ pack size is suggested, still marked for review. A row with no
+  usable price, or with any other value missing, is reported as a problem. A misread name can't be caught, and a misread weight is
+  only caught if it is outside 0.010 to 100 kg.
+- **Missing rows:** each page prints how many items it has. If the reader returns a
+  different number of rows, or the count can't be read, that is reported as a problem.
 - **Scores:** saved under `scans` in `data/reports/accuracy.json`. A field counts only if
-  it is exactly right, including the spaces and punctuation in names. Seconds per page
-  leave out the time to load the model.
+  it is exactly right, including the spaces and punctuation in names. "name, ignoring
+  spaces" was added after the first results were seen, and isn't in the totals. Seconds per
+  page leave out the time to load the model.
 - **Saved answers:** the model's answers are kept in `data/scans/answers/`, by image. With
   no saved answer and no model, Tesseract reads the page and a message says so.
 
 `read_scan(pdf_path)` in `sources/scan_reader/read_scan.py` returns the rows and the
-problems. The scans don't print a weight, so `weight_kg` is blank and has to be filled in
-before the pipeline accepts the rows.
+problems.

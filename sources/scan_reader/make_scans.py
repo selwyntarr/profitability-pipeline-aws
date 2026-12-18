@@ -18,9 +18,10 @@ DPI = 150
 COLUMNS = {
     "item_number": ("Item no.", 90),
     "name": ("Description", 230),
-    "price": ("Unit price", 1270),
-    "order_size": ("Pack size", 1420),
-    "pack_price": ("Pack price", 1560),
+    "price": ("Unit price", 1200),
+    "order_size": ("Pack size", 1320),
+    "pack_price": ("Pack price", 1425),
+    "weight_kg": ("Weight kg", 1570),
 }
 TOP, LINE_HEIGHT = 190, 40
 PAPER, INK = 225, 120
@@ -37,6 +38,7 @@ def plan_pages(products: list[dict]) -> list[dict]:
             "price": p["price"],
             "order_size": p["order_size"],
             "pack_price": str(Decimal(p["price"]) * int(p["order_size"])),
+            "weight_kg": f"{Decimal(p['weight_kg']):.3f}",
         } for p in products[start:start + ROWS_PER_PAGE]]
         pages.append({"rows": rows, "smudged": rng.choice(rows)["item_number"]})
     return pages
@@ -61,6 +63,8 @@ def draw_page(page: dict, number: int):
             x = COLUMNS["price"][1]
             box = (x - 10, y - 4, x + 110, y + 28)
             image.paste(image.crop(box).filter(ImageFilter.GaussianBlur(7)), box)
+    count = f"{len(page['rows'])} items"
+    draw.text((COLUMNS["item_number"][1], TOP + len(page["rows"]) * LINE_HEIGHT), count, INK, font)
     noise = Image.frombytes("L", PAGE_SIZE, rng.randbytes(PAGE_SIZE[0] * PAGE_SIZE[1]))
     angle = rng.choice([-1, 1]) * rng.uniform(0.6, 1.5)
     image = image.rotate(angle, Image.Resampling.BICUBIC, fillcolor=PAPER)

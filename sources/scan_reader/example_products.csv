@@ -1,31 +1,31 @@
-item_number,name,price,order_size
-OBS-0001,Brindlewick Desk Lamp With Clamp - BDL40,14.85,20
-OBS-0002,Tavistone 2-Slice Toaster In Cream - TT210C,18.40,10
-OBS-0003,Orrelle Wireless Headphones Black - OWH75BK,42.15,20
-OBS-0004,Quillmark Label Printer - QLP100,27.60,50
-OBS-0005,Pellanor 1.7 Litre Cordless Kettle - PK17S,16.25,20
-OBS-0006,Fenwhistle Bluetooth Speaker Blue - FBS6BL,31.90,10
-OBS-0007,Cobbleray 24' LED Monitor - CRM2408,96.75,10
-OBS-0008,Dovemoor Compact Microwave 800W - DCM800W,58.30,10
-OBS-0009,Harrowlyn USB-C Charging Dock - HUD65,23.05,50
-OBS-0010,Brindlewick Floor Lamp Brushed Steel - BFL150,37.50,20
-OBS-0011,Tavistone Hand Blender 600W - THB600,12.95,50
-OBS-0012,Orrelle In-Ear Headphones White - OIE12WH,8.70,100
-OBS-0013,Quillmark A4 Paper Shredder 8 Sheet - QPS8,34.20,10
-OBS-0014,Pellanor Filter Coffee Maker 12 Cup - PFC12B,29.45,20
-OBS-0015,Fenwhistle Clock Radio With Dual Alarm - FCR3,11.60,50
-OBS-0016,Cobbleray Wireless Keyboard And Mouse - CKM55,19.80,50
-OBS-0017,Dovemoor Upright Vacuum Cleaner - DUV2100R,84.10,10
-OBS-0018,Harrowlyn 4-Way Surge Protector 2 Metre - HSP4,7.35,100
-OBS-0019,Brindlewick Replacement Bulb Pack Of 6 - BRB6,4.90,100
-OBS-0020,Tavistone Steam Iron 2400W Purple - TSI2400P,21.70,20
-OBS-0021,Orrelle Noise Reducing Headset - ONR300,63.25,10
-OBS-0022,Quillmark Laminator For A3 And A4 - QLM3,26.80,20
-OBS-0023,Pellanor Digital Kitchen Scale 5kg - PKS5,9.15,100
-OBS-0024,Fenwhistle Portable Radio - FPR1,13.40,50
-OBS-0025,Cobbleray Webcam 1080p - CWC1080,24.95,20
-OBS-0026,Dovemoor Handheld Vacuum - DHV120,38.60,10
-OBS-0027,Harrowlyn 10000mAh Power Bank - HPB10,15.75,50
-OBS-0028,Brindlewick Clip-On Reading Light - BCR2,6.45,100
-OBS-0029,Tavistone Electric Griddle Non-Stick - TEG35,33.15,10
-OBS-0030,Orrelle Record Player With Speakers - ORP2W,71.90,10
+item_number,name,price,order_size,weight_kg
+OBS-0001,Brindlewick Desk Lamp With Clamp - BDL40,14.85,20,1.240
+OBS-0002,Tavistone 2-Slice Toaster In Cream - TT210C,18.40,10,0.985
+OBS-0003,Orrelle Wireless Headphones Black - OWH75BK,42.15,20,0.268
+OBS-0004,Quillmark Label Printer - QLP100,27.60,50,0.415
+OBS-0005,Pellanor 1.7 Litre Cordless Kettle - PK17S,16.25,20,1.130
+OBS-0006,Fenwhistle Bluetooth Speaker Blue - FBS6BL,31.90,10,0.540
+OBS-0007,Cobbleray 24' LED Monitor - CRM2408,96.75,10,3.260
+OBS-0008,Dovemoor Compact Microwave 800W - DCM800W,58.30,10,9.850
+OBS-0009,Harrowlyn USB-C Charging Dock - HUD65,23.05,50,0.312
+OBS-0010,Brindlewick Floor Lamp Brushed Steel - BFL150,37.50,20,4.700
+OBS-0011,Tavistone Hand Blender 600W - THB600,12.95,50,0.760
+OBS-0012,Orrelle In-Ear Headphones White - OIE12WH,8.70,100,0.018
+OBS-0013,Quillmark A4 Paper Shredder 8 Sheet - QPS8,34.20,10,2.905
+OBS-0014,Pellanor Filter Coffee Maker 12 Cup - PFC12B,29.45,20,1.890
+OBS-0015,Fenwhistle Clock Radio With Dual Alarm - FCR3,11.60,50,0.365
+OBS-0016,Cobbleray Wireless Keyboard And Mouse - CKM55,19.80,50,0.720
+OBS-0017,Dovemoor Upright Vacuum Cleaner - DUV2100R,84.10,10,6.140
+OBS-0018,Harrowlyn 4-Way Surge Protector 2 Metre - HSP4,7.35,100,0.455
+OBS-0019,Brindlewick Replacement Bulb Pack Of 6 - BRB6,4.90,100,0.210
+OBS-0020,Tavistone Steam Iron 2400W Purple - TSI2400P,21.70,20,1.075
+OBS-0021,Orrelle Noise Reducing Headset - ONR300,63.25,10,0.334
+OBS-0022,Quillmark Laminator For A3 And A4 - QLM3,26.80,20,1.480
+OBS-0023,Pellanor Digital Kitchen Scale 5kg - PKS5,9.15,100,0.390
+OBS-0024,Fenwhistle Portable Radio - FPR1,13.40,50,0.275
+OBS-0025,Cobbleray Webcam 1080p - CWC1080,24.95,20,0.148
+OBS-0026,Dovemoor Handheld Vacuum - DHV120,38.60,10,1.655
+OBS-0027,Harrowlyn 10000mAh Power Bank - HPB10,15.75,50,0.226
+OBS-0028,Brindlewick Clip-On Reading Light - BCR2,6.45,100,0.095
+OBS-0029,Tavistone Electric Griddle Non-Stick - TEG35,33.15,10,2.380
+OBS-0030,Orrelle Record Player With Speakers - ORP2W,71.90,10,2.740

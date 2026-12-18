@@ -9,6 +9,7 @@ from make_scans import ROOT, make
 from read_scan import MODEL, read_tesseract, read_vision, render_pages
 from scan_rows import FIELDS, parse_page
 
+LOOSE_NAME = "name, ignoring spaces"
 REPORT = os.path.join(ROOT, "data", "reports", "accuracy.json")
 
 
@@ -32,17 +33,20 @@ def pair_rows(true_rows: list[dict], read_rows: list[dict]) -> list[tuple[dict, 
 def score(pages: list[dict], answers: list[dict]) -> dict:
     """Count the fields read exactly right, before any price is suggested."""
     correct = dict.fromkeys(FIELDS, 0)
+    loose_names = 0
     for page, answer in zip(pages, answers, strict=True):
-        for true, read in pair_rows(page["rows"], parse_page(answer["text"])):
+        for true, read in pair_rows(page["rows"], parse_page(answer["text"])[0]):
             expected = {**true, "price": Decimal(true["price"]), "order_size": int(true["order_size"]),
-                        "pack_price": Decimal(true["pack_price"])}
+                        "pack_price": Decimal(true["pack_price"]), "weight_kg": Decimal(true["weight_kg"])}
             for field in FIELDS:
                 correct[field] += read.get(field) == expected[field]
+            loose_names += read.get("name", "").replace(" ", "") == true["name"].replace(" ", "")
     total = sum(len(page["rows"]) for page in pages)
     return {
         "correct": sum(correct.values()),
         "total": total * len(FIELDS),
         "fields": {field: {"correct": correct[field], "total": total} for field in FIELDS},
+        LOOSE_NAME: {"correct": loose_names, "total": total},
         "seconds_per_page": round(sum(a["seconds"] for a in answers) / len(answers), 2),
     }
 
@@ -61,7 +65,7 @@ def save(scans: dict) -> None:
 
 def table(scans: dict) -> str:
     lines = [f"{'':<24}" + "".join(f"{name:>22}" for name in scans)]
-    for label in [*FIELDS, "all fields", "seconds per page"]:
+    for label in [*FIELDS, "all fields", LOOSE_NAME, "seconds per page"]:
         cells = []
         for result in scans.values():
             if "error" in result:
@@ -69,7 +73,7 @@ def table(scans: dict) -> str:
             elif label == "seconds per page":
                 cells.append(f"{result['seconds_per_page']:.2f}")
             else:
-                count = result["fields"].get(label, result)
+                count = result["fields"].get(label) or result.get(label, result)
                 cells.append(f"{count['correct']}/{count['total']} "
                              f"({count['correct'] / count['total']:.1%})")
         lines.append(f"{label:<24}" + "".join(f"{cell:>22}" for cell in cells))
