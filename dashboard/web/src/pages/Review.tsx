@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   api, gbp, inCurrency, plural, useApi, when,
-  type Decision, type DecisionKind, type Marks, type PageProps, type Product, type ReviewItem,
+  type Decision, type DecisionKind, type Marks, type PageProps, type ReviewItem,
 } from '../api'
 import Status from '../components/Status'
 
@@ -107,7 +107,7 @@ function PriceCase({ item, busy, save }: { item: ReviewItem; busy: boolean; save
 export default function Review({ version, refresh }: PageProps) {
   const { data, error } = useApi<ReviewData>('/api/review', version)
   const [selected, setSelected] = useState('')
-  const [last, setLast] = useState<{ id: string; text: string; undo: boolean } | null>(null)
+  const [last, setLast] = useState<{ id: string; name: string; result: string; undo: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -143,13 +143,13 @@ export default function Review({ version, refresh }: PageProps) {
   }
   const save: Save = (decision, price_gbp) => item && send(
     '/api/decisions', { product_id: item.product_id, decision, price_gbp }, () => {
-      setLast({ id: item.product_id, text: `${item.name}: ${describe({ decision, price_gbp: price_gbp ?? null })}`, undo: true })
+      setLast({ id: item.product_id, name: item.name, result: describe({ decision, price_gbp: price_gbp ?? null }), undo: true })
       setSelected(items[(index + 1) % items.length].product_id)
     })
-  const undo = (p: Pick<Product, 'product_id'>, name: string) => send(
-    '/api/decisions/undo', { product_id: p.product_id }, () => {
-      setLast({ id: p.product_id, text: `${name}. Undone.`, undo: false })
-      setSelected(p.product_id)
+  const undo = (id: string, name: string) => send(
+    '/api/decisions/undo', { product_id: id }, () => {
+      setLast({ id, name, result: 'Undone', undo: false })
+      setSelected(id)
     })
 
   return (
@@ -163,8 +163,8 @@ export default function Review({ version, refresh }: PageProps) {
       </p>
       {last && (
         <div className="undo" role="status">
-          {last.text}
-          {last.undo && <button disabled={busy} onClick={() => undo({ product_id: last.id }, last.text.slice(0, last.text.lastIndexOf(': ')))}>Undo</button>}
+          {last.name}: {last.result}
+          {last.undo && <button disabled={busy} onClick={() => undo(last.id, last.name)}>Undo</button>}
         </div>
       )}
       {problem && <p className="problem" role="alert">{problem}</p>}
@@ -201,7 +201,7 @@ export default function Review({ version, refresh }: PageProps) {
                   <td>{p.name}</td>
                   <td>{describe(p.decision!)}</td>
                   <td className="hide">{when(p.decision!.decided_at)}</td>
-                  <td><button className="link" disabled={busy} aria-label={`Undo ${p.name}`} onClick={() => undo(p, p.name)}>Undo</button></td>
+                  <td><button className="link" disabled={busy} aria-label={`Undo ${p.name}`} onClick={() => undo(p.product_id, p.name)}>Undo</button></td>
                 </tr>
               ))}
             </tbody>
