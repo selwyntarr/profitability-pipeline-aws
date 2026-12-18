@@ -2,8 +2,7 @@
 + mock Seller API → score → upsert `profitability`.
 
 Each supplier offer is scored on its own. Results are keyed by product_id
-(supplier#item_number), stored in the `ean` key attribute. A product newly
-becoming BUY publishes to the new-buy-alerts SNS topic.
+(supplier#item_number). A product newly becoming BUY publishes to the new-buy-alerts SNS topic.
 """
 
 import json
@@ -70,7 +69,7 @@ def _to_ddb(obj):
 
 def score_product(product: dict) -> dict:
     product_id = product["product_id"]
-    query = urllib.parse.urlencode({"ean": product_id})
+    query = urllib.parse.urlencode({"ident": product_id})
     market = _get_json(f"{KEEPA_URL}/product?{query}")
     fees = restricted = None
     if market:
@@ -83,7 +82,6 @@ def score_product(product: dict) -> dict:
 
     scored = profitability.score(product, market, fees, bool(restricted))
     return {
-        "ean": product_id,
         "product_id": product_id,
         "name": product["name"],
         "supplier": product["supplier"],
@@ -111,7 +109,7 @@ def handler(event, context):
         product = _plain(image)
         item = score_product(product)
 
-        prev = results.get_item(Key={"ean": item["ean"]}).get("Item")
+        prev = results.get_item(Key={"product_id": item["product_id"]}).get("Item")
         results.put_item(Item=_to_ddb(item))
         scored += 1
 
@@ -122,7 +120,7 @@ def handler(event, context):
                 TopicArn=TOPIC_ARN,
                 Subject=f"New BUY: {item['name'][:60]}",
                 Message=json.dumps({
-                    "ean": item["ean"], "name": item["name"],
+                    "product_id": item["product_id"], "name": item["name"],
                     "margin_pct": item.get("margin_pct"),
                     "roi_pct": item.get("roi_pct"),
                     "est_monthly_profit_gbp": item.get("est_monthly_profit_gbp"),

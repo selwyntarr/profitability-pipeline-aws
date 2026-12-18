@@ -29,11 +29,10 @@ def test_suppliers_sharing_an_item_number_keep_separate_ids(handler, monkeypatch
     assert not rejects
     looked_up = []
     monkeypatch.setattr(handler, "_get_json", lambda url: looked_up.append(
-        urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["ean"][0]))
+        urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["ident"][0]))
 
     items = [handler.score_product(record.to_item()) for record in records]
 
     expected = ["First#SAME 1", "Second#SAME 1"]
-    assert [i["ean"] for i in items] == expected
     assert [i["product_id"] for i in items] == expected
     assert looked_up == expected

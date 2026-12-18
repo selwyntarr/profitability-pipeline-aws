@@ -145,7 +145,7 @@ supplier API ──────poller Lambda──► CSV ─┘        │ S3 O
                                      ingest Lambda ── rejects ──► s3://…/rejected/*.jsonl
                                           │ upsert                failures ► SQS ingest-dlq
                                           ▼
-                                DynamoDB products (+ ean-index GSI)
+                                DynamoDB products
                                           │ DynamoDB Stream (NEW_AND_OLD_IMAGES)
                                           ▼
                               profitability Lambda ──► mock Keepa ─ market data
@@ -204,8 +204,8 @@ extras  = est monthly profit ÷(offers+1) · breakeven price · price stability
   <div class="card tbl-wrap">
     <table>
       <tr><th>Table</th><th>Key</th><th>Contents</th><th>Extras</th></tr>
-      <tr><td class="m">products</td><td class="m">product_id = supplier#ident</td><td>Canonical records: name, brand, source, unit_cost_gbp (+original), weight_kg, moq, original_file, original_row, needs_review, ingested_at</td><td class="m">stream NEW_AND_OLD_IMAGES · ean-index GSI (unused without barcodes)</td></tr>
-      <tr><td class="m">profitability</td><td class="m">ean (holds supplier#item number)</td><td>All metrics, verdict + deciding rule, market snapshot, supplier_offers[], scored_at</td><td class="m">verdict-index GSI</td></tr>
+      <tr><td class="m">products</td><td class="m">product_id = supplier#ident</td><td>Canonical records: name, brand, source, unit_cost_gbp (+original), weight_kg, moq, original_file, original_row, needs_review, ingested_at</td><td class="m">stream NEW_AND_OLD_IMAGES</td></tr>
+      <tr><td class="m">profitability</td><td class="m">product_id</td><td>All metrics, verdict + deciding rule, market snapshot, supplier_offers[], scored_at</td><td class="m">verdict-index GSI</td></tr>
       <tr><td class="m">runs</td><td class="m">run_id = source#ts#file</td><td>Per-object ingest stats: rows in/accepted/rejected, finished_at</td><td class="m">powers the Sources page + make stats</td></tr>
       <tr><td class="m">decisions</td><td class="m">product_id</td><td>The saved review decision, a corrected price, decided_at, and the earlier decisions it replaced</td><td class="m">written by the dashboard</td></tr>
     </table>

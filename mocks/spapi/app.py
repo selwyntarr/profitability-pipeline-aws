@@ -1,7 +1,7 @@
 """Mock Amazon Seller API (SP-API subset).
 
 POST /products/fees/v0/feesEstimate   -> referral + FBA fee estimate
-GET  /listings/restrictions?ean=...   -> gating check
+GET  /listings/restrictions?ident=...   -> gating check
 Deterministic per identifier via marketsim.
 """
 
@@ -34,10 +34,10 @@ def fees_estimate(req: FeesRequest):
 
 
 @app.get("/listings/restrictions")
-def restrictions(ean: str):
-    restricted = marketsim.is_restricted(ean)
+def restrictions(ident: str):
+    restricted = marketsim.is_restricted(ident)
     return {
-        "ident": ean,
+        "ident": ident,
         "restricted": restricted,
         "reason": "requires_approval" if restricted else None,
     }

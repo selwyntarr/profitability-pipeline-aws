@@ -61,7 +61,7 @@ def product(number, source="email", **fields):
 
 
 def result(number, verdict="BUY", **fields):
-    return {"ean": f"Acme#{number}", "product_id": f"Acme#{number}",
+    return {"product_id": f"Acme#{number}",
             "name": f"Gadget {number}", "supplier": "Acme", "source": "email", "unit_cost_gbp": Decimal("4"), "weight_kg": Decimal("0.5"),
             "landed_cost_gbp": Decimal("6.72"), "amazon_price_gbp": Decimal("20"),
             "total_fees_gbp": Decimal("5"), "allowances_gbp": Decimal("1"),
@@ -83,7 +83,7 @@ def tables(monkeypatch, tmp_path):
     ddb = FakeDdb(
         products=FakeTable("product_id", [product(n) for n in range(1, 10)]
                            + [product(10, "email_scan", needs_review=True)]),
-        profitability=FakeTable("ean", [
+        profitability=FakeTable("product_id", [
             result(1, "BUY", outcome="matched", shop_product=SHOP),
             result(2, "WATCH", outcome="matched", shop_product=SHOP),
             result(3, "SKIP", outcome="matched", shop_product=SHOP),

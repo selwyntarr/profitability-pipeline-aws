@@ -1,6 +1,6 @@
-"""Mock Keepa API: UK market snapshots by EAN/ASIN/UPC.
+"""Mock Keepa API: UK market snapshots by product identifier.
 
-GET /product?ean=<ident>  ->  price, 90d avg, sales rank, units_sold_30d, offers
+GET /product?ident=<ident>  ->  price, 90d avg, sales rank, units_sold_30d, offers
 Unknown identifiers (deterministic ~20%) return 404, like a product Keepa
 has never tracked. Prices come from the seed file written by make seed
 (data/feeds/keepa_seed.json), mounted into the container.
@@ -35,8 +35,8 @@ def health():
 
 
 @app.get("/product")
-def product(ean: str):
-    override = _load_seed().get(ean)
-    if override is None and not marketsim.has_market_data(ean):
+def product(ident: str):
+    override = _load_seed().get(ident)
+    if override is None and not marketsim.has_market_data(ident):
         raise HTTPException(status_code=404, detail="product not tracked")
-    return marketsim.market(ean, override)
+    return marketsim.market(ident, override)
