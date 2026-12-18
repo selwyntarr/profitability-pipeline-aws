@@ -29,6 +29,8 @@ Stop and tell Selwyn if any of these fails.
 
 Set the phase to Building.
 
+Record every step change on Folio's build board, from the main checkout, with `python3 folio/folio.py lane PIPE-T<n> --lane <n> --step build|cleanup|pr|review|merged`, or `--back <round>` after a failed review. If a ticket is Blocked, move it back with `queue`. Show Selwyn the board it prints.
+
 ## Running tickets in parallel
 
 Up to three developers may work at once, on tickets that don't depend on each other and share few files. Tell each one which files the others touch. One reviewer-qa works through the pull requests one at a time, because LocalStack's port and container names are fixed.
