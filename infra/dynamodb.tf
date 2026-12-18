@@ -54,4 +54,7 @@ resource "aws_dynamodb_table" "decisions" {
     name = "product_id"
     type = "S"
   }
+
+  stream_enabled   = true
+  stream_view_type = "KEYS_ONLY"
 }

@@ -1,10 +1,14 @@
-"""Profitability Lambda: DynamoDB stream (products) → enrich via mock Keepa
-+ mock Seller API → score → upsert `profitability`.
+"""Profitability Lambda: DynamoDB streams (products and decisions) → match to the
+shop's catalogue → apply a person's decision → enrich via mock Keepa + mock
+Seller API → score → upsert `profitability`.
 
-Each supplier offer is scored on its own. Results are keyed by product_id
-(supplier#item_number). A product newly becoming BUY publishes to the new-buy-alerts SNS topic.
+A stream record only says which product changed. Its product, decision and last
+result are read again, so a late or repeated record can't bring back old data.
+A product newly becoming BUY publishes to the new-buy-alerts SNS topic.
 """
 
+import csv
+import io
 import json
 import os
 import urllib.error
@@ -14,19 +18,25 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 import boto3
-from boto3.dynamodb.types import TypeDeserializer
+from botocore.exceptions import ClientError
 
-from pipeline_shared import profitability
+from pipeline_shared import decisions, profitability
+from pipeline_shared.matching import Catalogue
 
 KEEPA_URL = os.environ.get("KEEPA_URL", "http://profit-mock-keepa:8000")
 SPAPI_URL = os.environ.get("SPAPI_URL", "http://profit-mock-spapi:8000")
-RESULTS_TABLE = os.environ.get("RESULTS_TABLE", "profitability")
+BUCKET = os.environ.get("RAW_BUCKET", "raw-supplier-data")
+CATALOGUE_KEY = os.environ.get("CATALOGUE_KEY", "catalogue/shop_catalogue.csv")
 TOPIC_ARN = os.environ.get("NEW_BUY_TOPIC_ARN", "")
+ATTEMPTS = 5
 
 ddb = boto3.resource("dynamodb")
-results = ddb.Table(RESULTS_TABLE)
+products = ddb.Table(os.environ.get("PRODUCTS_TABLE", "products"))
+saved_decisions = ddb.Table(os.environ.get("DECISIONS_TABLE", "decisions"))
+results = ddb.Table(os.environ.get("RESULTS_TABLE", "profitability"))
+s3 = boto3.client("s3")
 sns = boto3.client("sns")
-_deser = TypeDeserializer()
+_loaded = {}
 
 
 def _get_json(url: str):
@@ -67,65 +77,111 @@ def _to_ddb(obj):
     return obj
 
 
-def score_product(product: dict) -> dict:
-    product_id = product["product_id"]
-    query = urllib.parse.urlencode({"ident": product_id})
-    market = _get_json(f"{KEEPA_URL}/product?{query}")
-    fees = restricted = None
-    if market:
-        fees = _post_json(f"{SPAPI_URL}/products/fees/v0/feesEstimate", {
-            "ident": product_id, "price_gbp": market["price_gbp"],
-            "weight_kg": product["weight_kg"],
-        })
-        gating = _get_json(f"{SPAPI_URL}/listings/restrictions?{query}")
-        restricted = bool(gating and gating["restricted"])
+def load_catalogue() -> Catalogue:
+    """Return the shop's catalogue, reading it again only when the stored file has changed."""
+    etag = s3.head_object(Bucket=BUCKET, Key=CATALOGUE_KEY)["ETag"]
+    if _loaded.get("etag") != etag:
+        stored = s3.get_object(Bucket=BUCKET, Key=CATALOGUE_KEY)
+        rows = list(csv.DictReader(io.StringIO(stored["Body"].read().decode("utf-8"), newline="")))
+        if not rows or not all(row.get("shop_id") and row.get("name") for row in rows):
+            raise ValueError(f"{CATALOGUE_KEY} is empty or isn't a shop catalogue")
+        _loaded.update(etag=stored["ETag"], catalogue=Catalogue(rows))
+    return _loaded["catalogue"]
 
-    scored = profitability.score(product, market, fees, bool(restricted))
+
+def _score(product: dict, shop: dict) -> dict:
+    """Score a product at the shop's price, with the demand, fees and limits of that shop product."""
+    price = shop["price_gbp"]
+    if price is None:
+        return {**profitability.score(product, None, None, False),
+                "verdict_reason": "the shop has no price for this product"}
+    query = urllib.parse.urlencode({"ident": shop["id"]})
+    market = _get_json(f"{KEEPA_URL}/product?{query}")
+    if not market:
+        return profitability.score(product, None, None, False)
+    market["price_gbp"] = price
+    fees = _post_json(f"{SPAPI_URL}/products/fees/v0/feesEstimate",
+                      {"ident": shop["id"], "price_gbp": price})
+    gating = _get_json(f"{SPAPI_URL}/listings/restrictions?{query}")
+    return {"market": market, **profitability.score(product, market, fees, gating["restricted"])}
+
+
+def build_result(product: dict, decision: dict | None, catalogue: Catalogue) -> dict:
+    """Match one product, apply its decision, and score it if nothing is left to ask."""
+    answers = decisions.newest_answers(decision)
+    cost, price_waiting = decisions.answer_price(product, answers.get("price"))
+    match = decisions.answer_match(
+        catalogue.match(product["name"], product.get("brand")), answers.get("match"))
+    product = {**product, "unit_cost_gbp": cost}
+    if match["outcome"] == "matched" and not price_waiting:
+        scored = _score(product, match["shop_product"])
+    else:
+        scored = {"landed_cost_gbp": profitability.landed_cost_gbp(cost, product["weight_kg"])}
     return {
-        "product_id": product_id,
-        "name": product["name"],
-        "supplier": product["supplier"],
-        "source": product["source"],
-        "unit_cost_gbp": product["unit_cost_gbp"],
-        "weight_kg": product["weight_kg"],
-        "moq": product["moq"],
-        "supplier_offers": [
-            {"supplier": product["supplier"], "source": product["source"],
-             "unit_cost_gbp": product["unit_cost_gbp"],
-             "landed_cost_gbp": scored["landed_cost_gbp"]}
-        ],
-        "market": market,
+        **{k: product[k] for k in (
+            "product_id", "name", "supplier", "source", "unit_cost_gbp", "weight_kg", "moq")},
+        **match,
+        "needs_review": price_waiting,
+        "decided_at": decision and decision["decided_at"],
         "scored_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         **scored,
     }
 
 
-def handler(event, context):
-    scored, buys = 0, 0
-    for rec in event.get("Records", []):
-        if rec.get("eventName") not in ("INSERT", "MODIFY"):
+def rescore(product_id: str, catalogue: Catalogue) -> tuple[dict, bool] | None:
+    """Store a product's new result, and return it with whether it has just become a BUY.
+
+    The last result is read before the product and decision, and only replaced if it is
+    still the last one. Otherwise another event got in between, so everything is read again.
+    """
+    key = {"product_id": product_id}
+    for _ in range(ATTEMPTS):
+        last, product, decision = (
+            _plain(table.get_item(Key=key, ConsistentRead=True).get("Item"))
+            for table in (results, products, saved_decisions))
+        if not product:
+            return None
+        seen = last["revision"] if last else 0
+        item = {**build_result(product, decision, catalogue), "revision": seen + 1}
+        try:
+            results.put_item(
+                Item=_to_ddb(item),
+                ConditionExpression="attribute_not_exists(product_id) OR revision = :seen",
+                ExpressionAttributeValues={":seen": seen})
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
             continue
-        image = {k: _deser.deserialize(v) for k, v in rec["dynamodb"]["NewImage"].items()}
-        product = _plain(image)
-        item = score_product(product)
+        is_buy = item.get("verdict") == "BUY"
+        return item, is_buy and (not last or last.get("verdict") != "BUY")
+    raise RuntimeError(f"the result kept changing, after {ATTEMPTS} attempts")
 
-        prev = results.get_item(Key={"product_id": item["product_id"]}).get("Item")
-        results.put_item(Item=_to_ddb(item))
-        scored += 1
 
-        newly_buy = item["verdict"] == "BUY" and (not prev or prev.get("verdict") != "BUY")
-        if newly_buy and TOPIC_ARN:
-            buys += 1
-            sns.publish(
-                TopicArn=TOPIC_ARN,
-                Subject=f"New BUY: {item['name'][:60]}",
-                Message=json.dumps({
-                    "product_id": item["product_id"], "name": item["name"],
-                    "margin_pct": item.get("margin_pct"),
-                    "roi_pct": item.get("roi_pct"),
-                    "est_monthly_profit_gbp": item.get("est_monthly_profit_gbp"),
-                    "supplier": item["supplier"],
-                }, default=str),
-            )
-    print(json.dumps({"scored": scored, "new_buys": buys}))
+def handler(event, context):
+    """Rescore every changed product, then fail the batch if any of them failed."""
+    changed = dict.fromkeys(
+        rec["dynamodb"]["Keys"]["product_id"]["S"] for rec in event.get("Records", []))
+    catalogue = load_catalogue()
+    scored, buys, failed = 0, 0, {}
+    for product_id in changed:
+        try:
+            outcome = rescore(product_id, catalogue)
+            if not outcome:
+                continue
+            item, newly_buy = outcome
+            scored += 1
+            if newly_buy and TOPIC_ARN:
+                sns.publish(
+                    TopicArn=TOPIC_ARN,
+                    Subject=f"New BUY: {item['name'][:60]}",
+                    Message=json.dumps({k: item.get(k) for k in (
+                        "product_id", "name", "margin_pct", "roi_pct", "est_monthly_profit_gbp",
+                        "supplier")}),
+                )
+                buys += 1
+        except Exception as exc:
+            failed[product_id] = f"{type(exc).__name__}: {exc}"
+    print(json.dumps({"scored": scored, "new_buys": buys, "failed": failed}))
+    if failed:
+        raise RuntimeError(f"{len(failed)} of {len(changed)} products failed: {json.dumps(failed)}")
     return {"scored": scored, "new_buys": buys}

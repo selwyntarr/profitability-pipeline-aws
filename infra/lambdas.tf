@@ -66,7 +66,9 @@ resource "aws_lambda_function" "profitability" {
 
   environment {
     variables = {
+      RAW_BUCKET        = aws_s3_bucket.raw.bucket
       PRODUCTS_TABLE    = aws_dynamodb_table.products.name
+      DECISIONS_TABLE   = aws_dynamodb_table.decisions.name
       RESULTS_TABLE     = aws_dynamodb_table.profitability.name
       KEEPA_URL         = var.keepa_url
       SPAPI_URL         = var.spapi_url
@@ -82,6 +84,20 @@ resource "aws_lambda_event_source_mapping" "products_stream" {
   batch_size                         = 100
   maximum_batching_window_in_seconds = 2
   maximum_retry_attempts             = 2
+
+  destination_config {
+    on_failure {
+      destination_arn = aws_sqs_queue.profitability_dlq.arn
+    }
+  }
+}
+
+resource "aws_lambda_event_source_mapping" "decisions_stream" {
+  event_source_arn       = aws_dynamodb_table.decisions.stream_arn
+  function_name          = aws_lambda_function.profitability.arn
+  starting_position      = "LATEST"
+  batch_size             = 100
+  maximum_retry_attempts = 2
 
   destination_config {
     on_failure {
