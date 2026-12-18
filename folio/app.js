@@ -28,6 +28,7 @@ let writeEpoch = 0;
 let diagramNumber = 0;
 let channelEverywhere = false;
 let replyTo = null;
+let board = '';
 const decisions = {
   Planned: { action: 'approve', label: 'Approve plan', prompt: 'Add a condition, or say what to change' },
   Review: { action: 'accept', label: 'Accept work', prompt: 'Add a comment, or say what to change' },
@@ -174,7 +175,6 @@ function renderMarkdown(body, source) {
 function renderPlan(plan) {
   get('plan').hidden = !plan;
   get('empty').hidden = !!plan;
-  document.title = plan ? `${plan.id} · Pipeline Folio` : 'Pipeline Folio';
   if (!plan) return;
   get('location').textContent = plan.project;
   get('ticket-id').textContent = plan.id;
@@ -386,9 +386,88 @@ function openDrawer(id) {
   get('drawer-content').scrollTop = 0;
 }
 
+function buildOpen() {
+  return location.hash === '#build';
+}
+
+function showView() {
+  const build = buildOpen();
+  get('desk').hidden = build;
+  get('board').hidden = !build;
+  get('view-tickets').href = `#${selected?.id || ''}`;
+  get('view-tickets').setAttribute('aria-current', build ? 'false' : 'page');
+  get('view-build').setAttribute('aria-current', build ? 'page' : 'false');
+  document.title = build ? 'Build · Pipeline Folio' : selected ? `${selected.id} · Pipeline Folio` : 'Pipeline Folio';
+}
+
+function element(tag, className = '', ...children) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.append(...children);
+  return node;
+}
+
+function boardLink(item) {
+  const link = element('a', '', item.title);
+  link.href = `#${item.ticket}`;
+  return link;
+}
+
+function boardMark(className = '') {
+  const mark = element('i', className);
+  mark.setAttribute('aria-hidden', 'true');
+  return mark;
+}
+
+function boardList(heading, className, items, detail, empty) {
+  const rows = items.map(item => element('li', '', boardMark(), boardLink(item), element('small', '', `${item.ticket}, ${detail(item)}`)));
+  return element('section', '', element('h2', '', heading), rows.length ? element('ul', className, ...rows) : element('p', '', empty));
+}
+
+function renderBoard(view) {
+  get('board-error').textContent = view.error || '';
+  get('board-error').hidden = !view.error;
+  get('lane-count').hidden = !!view.error;
+  const content = get('board-content');
+  if (view.error) {
+    get('board-title').textContent = 'Build board';
+    return content.replaceChildren();
+  }
+  get('lane-count').replaceChildren(String(view.lanes.length), element('span', 'visually-hidden', view.lanes.length === 1 ? ' lane working' : ' lanes working'));
+  get('board-title').textContent = view.total ? `${view.merged.length} of ${view.total} tickets merged` : 'Build board';
+  const states = { done: 'done', now: 'working now', todo: 'not started' };
+  const lanes = view.lanes.map(item => element('section', 'lane',
+    element('div', '', element('small', '', `Lane ${item.lane} · ${item.ticket}`), boardLink(item)),
+    element('ol', 'track', ...item.steps.map(step => element('li', step.state, boardMark(), step.name, element('span', 'visually-hidden', `: ${states[step.state]}`)))),
+    element('p', '', item.note)));
+  const reviewing = view.reviewing.map(boardLink);
+  const focused = content.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+  const cells = element('div', 'cells',
+    ...view.merged.map(() => element('i', 'on')), ...view.lanes.map(() => element('i', 'mid')), ...view.queue.map(() => element('i')));
+  cells.setAttribute('aria-hidden', 'true');
+  content.replaceChildren(
+    cells,
+    element('h2', '', 'Building now'),
+    ...(lanes.length ? lanes : [element('p', '', 'Nothing is being built.')]),
+    element('section', 'lane', element('div', '', element('small', '', 'Reviewer'), ...(reviewing.length ? reviewing : [element('span', '', 'Waiting for a pull request')]))),
+    element('div', 'board-lists',
+      boardList('Next in line', '', view.queue, item => `after ${item.note}`, 'No tickets waiting.'),
+      boardList('Merged', 'merged', view.merged, item => `pull request ${item.pr}`, 'Nothing merged yet.')));
+  if (focused) content.querySelector(`a[href="${focused}"]`)?.focus({ preventScroll: true });
+}
+
+async function refreshBoard() {
+  const view = await request('/api/build').catch(error => ({ error: error.message }));
+  const latest = JSON.stringify(view);
+  if (latest === board) return;
+  board = latest;
+  renderBoard(view);
+}
+
 function selectPlan() {
-  const fromHash = plans.find(plan => plan.id === location.hash.slice(1));
-  selected = fromHash || plans[0] || null;
+  const find = id => plans.find(plan => plan.id === id);
+  selected = find(location.hash.slice(1)) || (buildOpen() && find(selected?.id)) || plans[0] || null;
+  showView();
   renderRail();
   renderPlan(selected);
   if (drawer.open) renderDrawer();
@@ -556,14 +635,20 @@ get('cancel-editor').addEventListener('click', closeEditor);
 editor.addEventListener('cancel', event => { event.preventDefault(); closeEditor(); });
 window.addEventListener('hashchange', () => {
   if (drawer.open) drawer.close();
-  setReply(null);
-  get('reply').value = '';
-  get('decision-note').value = '';
-  get('decision-note').removeAttribute('aria-invalid');
   showMessage('');
-  selectPlan();
+  if (buildOpen()) {
+    showView();
+  } else {
+    if (location.hash.slice(1) !== selected?.id) {
+      setReply(null);
+      get('reply').value = '';
+      get('decision-note').value = '';
+      get('decision-note').removeAttribute('aria-invalid');
+    }
+    selectPlan();
+  }
   window.scrollTo(0, 0);
-  get('title').focus({ preventScroll: true });
+  get(buildOpen() ? 'board-title' : 'title').focus({ preventScroll: true });
 });
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -598,5 +683,10 @@ form.addEventListener('submit', async event => {
   }
 });
 
+showView();
 void refresh();
-setInterval(() => { if (!editor.open && !saving) void refresh(); }, 3500);
+void refreshBoard();
+setInterval(() => {
+  void refreshBoard();
+  if (!editor.open && !saving) void refresh();
+}, 3500);

@@ -3,5 +3,7 @@ __pycache__/
 
 # This repo is public: plans and channel entries stay on this machine.
 plans/
+build.json
+.build.*
 channel/*
 !channel/README.md
