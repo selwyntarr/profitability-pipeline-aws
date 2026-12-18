@@ -47,6 +47,10 @@ test-e2e:      ## End-to-end tests against running LocalStack
 lint:          ## Lint Python with Ruff
 	$(VENV)/python -m ruff check .
 
+.PHONY: compare-scans
+compare-scans: ## Make scanned price lists and score both readers on them
+	$(VENV)/python sources/scan_reader/compare_scans.py
+
 dashboard:     ## Run dashboard API + web dev server
 	cd dashboard/web && npm run dev &
 	set -a && . ./.env && set +a && $(VENV)/python -m uvicorn dashboard.api.main:app --reload --port 8500

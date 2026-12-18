@@ -84,3 +84,37 @@ fully-community line: 2026.x images require an auth token.
 | `seed/` | real-data preparation (`--scale demo\|large`) |
 | `dashboard/` | FastAPI API + React/Radix web app |
 | `docs/report.html` | **the full project report** |
+
+## Scanned price lists
+
+One supplier sends crooked, faint scans. `make compare-scans` makes some, reads them
+with Tesseract and with a small vision model
+([PaddleOCR-VL](https://huggingface.co/mlx-community/PaddleOCR-VL-1.6-4bit)), and prints
+how many fields each got right. Everything runs on this computer, and no image leaves it.
+
+```bash
+brew install tesseract
+.venv/bin/pip install -r sources/scan_reader/requirements.txt
+.venv/bin/hf download mlx-community/PaddleOCR-VL-1.6-4bit   # once, about 700 MB
+make compare-scans
+```
+
+The model needs an Apple silicon Mac. After the download, no network is used.
+
+- **Scans:** made from `data/offers/email_scan.csv` if it exists, otherwise from the
+  made-up products in `sources/scan_reader/example_products.csv`. They are the same on
+  every run, and each page has one unit price too smudged to read.
+- **Row check:** unit price × pack size must equal the printed pack price, and the unit
+  price must be between 0.10 and 5,000. A row that fails, has an unreadable value or
+  repeats an item number gets `needs_review`. If only the unit price is unreadable, pack
+  price ÷ pack size is suggested, still marked for review. With no usable price, the row
+  is reported as a problem. Misread names can't be checked this way.
+- **Scores:** saved under `scans` in `data/reports/accuracy.json`. A field counts only if
+  it is exactly right, including the spaces and punctuation in names. Seconds per page
+  leave out the time to load the model.
+- **Saved answers:** the model's answers are kept in `data/scans/answers/`, by image. With
+  no saved answer and no model, Tesseract reads the page and a message says so.
+
+`read_scan(pdf_path)` in `sources/scan_reader/read_scan.py` returns the rows and the
+problems. The scans don't print a weight, so `weight_kg` is blank and has to be filled in
+before the pipeline accepts the rows.
