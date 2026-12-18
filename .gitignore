@@ -1,4 +1,4 @@
-.venv/
+.venv
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -6,6 +6,7 @@ __pycache__/
 data/
 inbox/
 *.zip
+build/
 .terraform/
 .terraform.lock.hcl
 terraform.tfstate*

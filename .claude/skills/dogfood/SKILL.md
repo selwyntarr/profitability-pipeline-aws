@@ -22,7 +22,7 @@ Only one copy can run, because LocalStack's port and container names are fixed.
 1. Run `docker info`. If Docker is down, report BLOCKED. Don't start it yourself.
 2. Run `docker ps -a --filter name=profit-`. If anything is listed, someone else owns it: report BLOCKED. Don't stop or reuse it.
 3. Work in the pull request's worktree. The Makefile expects `.venv` and `.env` there, so link the main checkout's environment with `ln -s $MAIN/.venv .venv` and copy `.env.example` to `.env`. Never copy or read the real `.env`.
-4. Run `make up deploy seed run-sources`, with output saved to a file.
+4. Run `make demo`, with output saved to a file. It prepares the data before the mocks start, and `make deploy` packages the Lambdas itself.
 5. Wait for the data to arrive, not for a fixed time. `make stats` shows the counts.
 
 Start the dashboard API and web server with the commands under `dashboard:` in the Makefile, in the background, and note their process ids.
