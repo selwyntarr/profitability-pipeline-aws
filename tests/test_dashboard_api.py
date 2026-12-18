@@ -1,0 +1,350 @@
+import copy
+import io
+import json
+from decimal import Decimal
+
+import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+
+from dashboard.api import main
+
+
+class FakeTable:
+    def __init__(self, key, items):
+        self.key = key
+        self.items = {i[key]: i for i in items}
+
+    def scan(self, ExclusiveStartKey=0, **kwargs):
+        items = list(self.items.values())[ExclusiveStartKey:ExclusiveStartKey + 2]
+        page = {"Items": copy.deepcopy(items)}
+        if ExclusiveStartKey + 2 < len(self.items):
+            page["LastEvaluatedKey"] = ExclusiveStartKey + 2
+        return page
+
+    def get_item(self, Key, **kwargs):
+        item = self.items.get(Key[self.key])
+        return {"Item": copy.deepcopy(item)} if item else {}
+
+    def put_item(self, Item):
+        self.items[Item[self.key]] = copy.deepcopy(Item)
+
+    def delete_item(self, Key):
+        self.items.pop(Key[self.key], None)
+
+
+class FakeDdb(dict):
+    def Table(self, name):
+        return self[name]
+
+
+class FakeS3(dict):
+    def get_object(self, Bucket, Key, **kwargs):
+        if Key not in self:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return {"Body": io.BytesIO(self[Key].encode())}
+
+
+class FakeSqs:
+    def get_queue_url(self, QueueName):
+        return {"QueueUrl": QueueName}
+
+    def get_queue_attributes(self, QueueUrl, AttributeNames):
+        return {"Attributes": {"ApproximateNumberOfMessages": "1"}}
+
+
+def product(number, source="email", **fields):
+    return {"product_id": f"Acme#{number}", "name": f"Gadget {number}", "supplier": "Acme",
+            "source": source, "unit_cost_gbp": Decimal("4"), "weight_kg": Decimal("0.5"),
+            "original_file": "list.csv", "original_row": Decimal(1), "needs_review": False, **fields}
+
+
+def result(number, verdict="BUY", **fields):
+    return {"product_id": f"Acme#{number}", "name": f"Gadget {number}", "supplier": "Acme",
+            "source": "email", "unit_cost_gbp": Decimal("4"), "weight_kg": Decimal("0.5"),
+            "landed_cost_gbp": Decimal("6.72"), "amazon_price_gbp": Decimal("20"),
+            "total_fees_gbp": Decimal("5"), "allowances_gbp": Decimal("1"),
+            "profit_gbp": Decimal("7.28"), "margin_pct": Decimal("0.364"),
+            "verdict": verdict, "scored_at": "2026-01-02T00:00:00+00:00", **fields}
+
+
+SHOP = {"id": "s1", "name": "Gadget A-12/B", "price_gbp": Decimal("20")}
+
+
+def run(key, accepted, rejected, at="2026-01-01T00:00:00+00:00"):
+    return {"run_id": f"{key}{at}", "source": key.split("/")[0], "key": key,
+            "rows_in": Decimal(accepted + rejected), "accepted": Decimal(accepted),
+            "rejected": Decimal(rejected), "finished_at": at}
+
+
+@pytest.fixture
+def tables(monkeypatch, tmp_path):
+    ddb = FakeDdb(
+        products=FakeTable("product_id", [product(n) for n in range(1, 10)]
+                           + [product(10, "email_scan", needs_review=True)]),
+        profitability=FakeTable("product_id", [
+            result(1, "BUY", outcome="matched", shop_product=SHOP),
+            result(2, "WATCH", outcome="matched", shop_product=SHOP),
+            result(3, "SKIP", outcome="matched", shop_product=SHOP),
+            result(4, "NO_DATA", outcome="matched", shop_product={"id": "s2", "name": "Gadget 4"}),
+            result(5, "BUY", outcome="needs_review", shop_product=SHOP, match_reason="Close"),
+            result(6, "BUY", outcome="matched", shop_product=SHOP, needs_review=True),
+            result(7, "NO_DATA", outcome="no_match"),
+            result(8, "SKIP"),
+        ]),
+        runs=FakeTable("run_id", [run("email/2026-01-01/101010_list.csv", 10, 3)]),
+        decisions=FakeTable("product_id", []),
+    )
+    monkeypatch.setattr(main, "ddb", ddb)
+    monkeypatch.setattr(main, "s3", FakeS3())
+    monkeypatch.setattr(main, "sqs", FakeSqs())
+    monkeypatch.setattr(main, "ACCURACY_FILE", str(tmp_path / "accuracy.json"))
+    monkeypatch.setattr(main, "SCAN_DIR", str(tmp_path))
+    monkeypatch.setattr(main, "_cache", {})
+    return ddb
+
+
+@pytest.fixture
+def client(tables):
+    client = TestClient(main.app)
+    assert client.post("/api/login", json={"username": main.USER, "password": main.PASSWORD}).is_success
+    return client
+
+
+def decide(client, decision, number=5, **fields):
+    return client.post("/api/decisions",
+                       json={"product_id": f"Acme#{number}", "decision": decision, **fields})
+
+
+def undo(client, number=5):
+    return client.post("/api/decisions/undo", json={"product_id": f"Acme#{number}"})
+
+
+def saved(tables, number=5):
+    item = tables["decisions"].items.get(f"Acme#{number}")
+    return item and (item["decision"], item.get("price_gbp"))
+
+
+def test_every_data_route_needs_a_login(tables):
+    routes = [r for r in main.app.routes if isinstance(r, APIRoute)
+              and r.path not in ("/api/login", "/api/logout")]
+    assert len(routes) >= 9
+    for route in routes:
+        for method in route.methods:
+            assert TestClient(main.app).request(method, route.path).status_code == 401, route.path
+
+
+@pytest.mark.parametrize("cookie", ["", "demo", "demo.bad", "demo.b\u00e9d"])
+def test_forged_session_is_refused(tables, cookie):
+    headers = {"cookie": f"session={cookie}".encode("latin-1")}
+    assert TestClient(main.app).get("/api/overview", headers=headers).status_code == 401
+
+
+def test_wrong_login_is_refused(tables):
+    login = {"username": "d\u00e9mo", "password": "x"}
+    assert TestClient(main.app).post("/api/login", json=login).status_code == 401
+
+
+def test_overview_accounts_for_every_row_sent(client):
+    body = client.get("/api/overview").json()
+    flow = {(f["stage"], f["end"]): f["count"] for f in body["flow"]}
+    assert flow == {
+        ("matched", "BUY"): 1, ("matched", "WATCH"): 1, ("matched", "SKIP"): 1,
+        ("matched", "NO_DATA"): 1, ("needs_review", "WAITING"): 3, ("no_match", "NO_MATCH"): 1,
+        ("not_matched_yet", "SKIP"): 1, ("not_matched_yet", "NO_RESULT"): 1,
+    }
+    assert body["sent"] == 13 == body["rejected"] + sum(flow.values())
+    assert body["sent"] == sum(s["accepted"] + s["rejected"] for s in body["sources"])
+    assert body["to_review"] == 3
+
+
+def test_a_waiting_row_is_never_a_buy(client):
+    assert [r["product_id"] for r in client.get("/api/overview").json()["best_buys"]] == ["Acme#1"]
+    row = next(r for r in client.get("/api/products").json()["items"] if r["item_number"] == "5")
+    assert (row["end"], row["profit"], row["price"]) == ("WAITING", None, None)
+
+
+def test_a_list_sent_again_is_counted_once(client, tables):
+    tables["runs"].put_item(run("email/2026-01-02/111111_list.csv", 11, 2, "2026-01-02T00:00:00+00:00"))
+    tables["runs"].put_item(run("email/2026-01-02/111111_other.csv", 0, 4))
+    assert client.get("/api/overview").json()["rejected"] == 6
+
+
+def test_empty_pipeline_has_an_empty_overview(client, tables):
+    for table in tables.values():
+        table.items.clear()
+    body = client.get("/api/overview").json()
+    assert (body["sent"], body["flow"], body["best_buys"], body["updated_at"]) == (0, [], [], None)
+
+
+def test_costs_add_up_to_the_profit(client):
+    row = client.get("/api/products").json()["items"][0]
+    spent = sum(row[k] for k in ("cost", "shipping", "tax", "fees", "allowances"))
+    assert row["price"] - spent == pytest.approx(row["profit"])
+
+
+def test_only_the_matched_shop_price_is_called_real(client):
+    rows = {r["item_number"]: r["price_is_real"] for r in client.get("/api/products").json()["items"]}
+    assert rows["1"] is True
+    assert rows["8"] is False
+
+
+@pytest.mark.parametrize("decision", ["same", "different", "not_sure"])
+def test_each_decision_is_saved_and_undone(client, tables, decision):
+    assert decide(client, decision).is_success
+    assert saved(tables) == (decision, None)
+    assert undo(client).is_success
+    assert saved(tables) is None
+    assert undo(client).status_code == 404
+
+
+def test_undo_restores_the_decision_that_was_replaced(client, tables):
+    decide(client, "price", 6, price_gbp=4.9)
+    first = copy.deepcopy(tables["decisions"].items["Acme#6"])
+    decide(client, "not_sure", 6)
+    decide(client, "price", 6, price_gbp=5.1)
+    assert saved(tables, 6) == ("price", Decimal("5.1"))
+    undo(client, 6)
+    assert saved(tables, 6) == ("not_sure", None)
+    undo(client, 6)
+    assert tables["decisions"].items["Acme#6"] == first
+    undo(client, 6)
+    assert saved(tables, 6) is None
+
+
+def test_repeating_a_decision_leaves_one_step_to_undo(client, tables):
+    decide(client, "same")
+    decide(client, "same")
+    undo(client)
+    assert saved(tables) is None
+
+
+def test_a_decision_leaves_the_queue_but_not_the_waiting_count(client):
+    decide(client, "same")
+    decide(client, "not_sure", 6)
+    body = client.get("/api/review").json()
+    assert [r["item_number"] for r in body["items"]] == ["10", "6"]
+    assert [r["item_number"] for r in body["decided"]] == ["5"]
+    overview = client.get("/api/overview").json()
+    assert (overview["to_review"], overview["decided_waiting"]) == (2, 1)
+    assert sum(f["count"] for f in overview["flow"] if f["end"] == "WAITING") == 3
+
+
+def test_a_match_answer_does_not_settle_a_price_question(client):
+    decide(client, "same", 6)
+    assert "6" in [r["item_number"] for r in client.get("/api/review").json()["items"]]
+
+
+@pytest.mark.parametrize("body", [
+    {"decision": "maybe"},
+    {"decision": None},
+    {},
+    {"decision": "price"},
+    {"decision": "price", "price_gbp": 0},
+    {"decision": "price", "price_gbp": -1},
+    {"decision": "price", "price_gbp": 0.001},
+    {"decision": "price", "price_gbp": "4.90"},
+    {"decision": "price", "price_gbp": True},
+    {"decision": "price", "price_gbp": 10_000_000},
+    {"decision": "same", "price_gbp": 4.9},
+])
+def test_bad_decision_is_refused_and_nothing_is_saved(client, tables, body):
+    response = client.post("/api/decisions", json={"product_id": "Acme#5", **body})
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], str)
+    assert tables["decisions"].items == {}
+
+
+@pytest.mark.parametrize("price", ["NaN", "Infinity"])
+def test_a_price_that_is_not_finite_is_refused(client, tables, price):
+    body = f'{{"product_id": "Acme#5", "decision": "price", "price_gbp": {price}}}'
+    response = client.post("/api/decisions", content=body, headers={"content-type": "application/json"})
+    assert response.status_code == 422
+    assert tables["decisions"].items == {}
+
+
+def test_unknown_product_is_refused_and_nothing_is_saved(client, tables):
+    response = decide(client, "same", 99)
+    assert response.status_code == 404
+    assert "Acme#99" in response.json()["detail"]
+    assert tables["decisions"].items == {}
+
+
+def test_differing_characters_are_marked():
+    def marked(text, other):
+        pieces = main._differences(text, other)
+        return "".join(piece if differs else " " for piece, differs in pieces).split()
+    assert marked("Mount 010-10936-00", "mount - 010-10823-00") == ["936"]
+    assert marked("Red Camera AB150R", "Camera AB150/B Black") == ["Red", "R"]
+    assert "".join(p for p, _ in main._differences("A  b\tc", "x")) == "A  b\tc"
+
+
+def test_rejected_rows_are_explained(client):
+    key = "email/2026-01-01/101010_list.csv"
+    main.s3[key] = "name,price\nGadget,4\n"
+    main.s3[f"rejected/{key.replace('/', '_')}.jsonl"] = "\n".join(json.dumps(r) for r in [
+        {"source": "email", "reason": "missing price", "row": {"name": "Widget", "original_row": "7"}},
+        {"source": "email", "reason": "missing name", "row": {}},
+    ])
+    body = client.get("/api/sources/email").json()
+    assert body["sample"]["lines"] == ["name,price", "Gadget,4"]
+    assert body["rejects"] == [
+        {"name": "Widget", "row": "7", "reason": "missing price"},
+        {"name": "Unnamed row", "row": None, "reason": "missing name"},
+    ]
+
+
+def test_a_missing_reject_file_is_reported(client):
+    assert client.get("/api/sources/email").json()["unexplained"] == 3
+
+
+def test_sources_count_accepted_rejected_and_failed(client):
+    body = client.get("/api/sources").json()
+    assert body["failed_messages"] == 2
+    assert [(s["label"], s["accepted"], s["rejected"]) for s in body["sources"]] == [
+        ("Email, spreadsheet", 9, 3), ("Email, scanned PDF", 1, 0)]
+
+
+def test_accuracy_without_a_file_is_not_measured(client):
+    assert client.get("/api/accuracy").json() == {"matching": None, "scans": None}
+
+
+def test_accuracy_shows_the_part_that_was_measured(client):
+    with open(main.ACCURACY_FILE, "w") as f:
+        json.dump({"scans": {
+            "reader_a": {"correct": 3, "total": 4, "seconds_per_page": 1.5,
+                         "fields": {"price": {"correct": 3, "total": 4}}},
+            "reader_b": {"error": "not installed"}}}, f)
+    body = client.get("/api/accuracy").json()
+    assert body["matching"] is None
+    assert body["scans"][0] == {"name": "reader_a", "error": None, "seconds_per_page": 1.5,
+                                "fields": [{"name": "price", "correct": 3, "total": 4}]}
+    assert body["scans"][1]["error"] == "not installed"
+
+
+@pytest.mark.parametrize("text", ["{", "[]", '{"scans": {"a": 1}}', '{"matching": {"a": {"total": 1}}}'])
+def test_a_broken_accuracy_file_says_so(client, text):
+    with open(main.ACCURACY_FILE, "w") as f:
+        f.write(text)
+    response = client.get("/api/accuracy")
+    assert response.status_code == 500
+    assert "accuracy.json" in response.json()["detail"]
+
+
+def test_unreachable_tables_are_reported_not_hidden(client, monkeypatch):
+    def unreachable(name):
+        raise EndpointConnectionError(endpoint_url="http://localhost")
+    monkeypatch.setattr(main.ddb, "Table", unreachable, raising=False)
+    response = client.get("/api/overview")
+    assert response.status_code == 503
+    assert "can't be read" in response.json()["detail"]
+
+
+def test_only_the_scan_of_a_scanned_product_is_served(client, tables, tmp_path):
+    (tmp_path / "scan.pdf").write_bytes(b"%PDF")
+    tables["products"].put_item(product(10, "email_scan", original_file="scan.pdf"))
+    assert client.get("/api/scan", params={"product_id": "Acme#10"}).content == b"%PDF"
+    tables["products"].put_item(product(10, "email_scan", original_file="../scan.pdf"))
+    assert client.get("/api/scan", params={"product_id": "Acme#10"}).status_code == 404
+    assert client.get("/api/scan", params={"product_id": "Acme#1"}).status_code == 404
