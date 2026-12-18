@@ -72,8 +72,28 @@ export default function Flow({ overview: o }: { overview: Overview }) {
   }))
 
   const summary = nodes.map((column) => column.map((n) => `${n.name} ${num(n.count)}`).join(', ')).join('. ')
+  const sum = (column: Node[]) => column.reduce((n, node) => n + node.count, 0)
+  const steps = [
+    `${num(o.sent)} rows sent`,
+    'After checking each row',
+    `After matching the ${num(o.accepted)} clean rows`,
+    `Verdicts for the ${num(sum(nodes[3]))} that go on`,
+  ]
   return (
-    <div className="scroll" tabIndex={0} role="region" aria-label="Where every row ended up">
+    <>
+      <ol className="flow-steps">
+        {nodes.map((column, i) => column.length > 0 && (
+          <li key={steps[i]}>
+            <h2>{steps[i]}</h2>
+            {column.map((n) => (
+              <div key={n.key}>
+                <span>{n.name}</span><b>{num(n.count)}</b>
+                <i style={{ width: `${(n.count / o.sent) * 100}%`, background: n.colour }} />
+              </div>
+            ))}
+          </li>
+        ))}
+      </ol>
       <svg ref={svg} id="flow" role="img" aria-label={`${num(o.sent)} rows. ${summary}.`}>
         {links.map((l, i) => <path key={i} d={l.d} fill={l.colour} opacity=".34" />)}
         {nodes.map((column, i) => column.map((n) => {
@@ -89,6 +109,6 @@ export default function Flow({ overview: o }: { overview: Overview }) {
           )
         }))}
       </svg>
-    </div>
+    </>
   )
 }
