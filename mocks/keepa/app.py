@@ -2,8 +2,8 @@
 
 GET /product?ean=<ident>  ->  price, 90d avg, sales rank, units_sold_30d, offers
 Unknown identifiers (deterministic ~20%) return 404, like a product Keepa
-has never tracked. Real market entries can be provided via a seed file
-(data/feeds/keepa_seed.json) mounted into the container.
+has never tracked. Prices come from the seed file written by make seed
+(data/feeds/keepa_seed.json), mounted into the container.
 """
 
 import json
@@ -18,20 +18,25 @@ import marketsim  # noqa: E402
 app = FastAPI(title="mock-keepa")
 
 SEED_PATH = os.environ.get("KEEPA_SEED", "/feeds/keepa_seed.json")
-_seed: dict[str, dict] = {}
-if os.path.exists(SEED_PATH):
-    with open(SEED_PATH) as f:
-        _seed = json.load(f)
+
+
+def _load_seed() -> dict[str, dict]:
+    try:
+        with open(SEED_PATH) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=503, detail=f"seed not found: {SEED_PATH}; run make seed") from None
 
 
 @app.get("/health")
 def health():
-    return {"ok": True, "seeded_entries": len(_seed)}
+    return {"ok": True, "seeded_entries": len(_load_seed())}
 
 
 @app.get("/product")
 def product(ean: str):
-    override = _seed.get(ean)
+    override = _load_seed().get(ean)
     if override is None and not marketsim.has_market_data(ean):
         raise HTTPException(status_code=404, detail="product not tracked")
     return marketsim.market(ean, override)

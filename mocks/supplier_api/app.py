@@ -15,15 +15,19 @@ app = FastAPI(title="mock-supplier-api")
 FEED_PATH = os.environ.get("API_FEED", "/feeds/api_feed.json")
 API_KEY = os.environ.get("SUPPLIER_API_KEY", "demo-supplier-key")
 
-_products: list[dict] = []
-if os.path.exists(FEED_PATH):
-    with open(FEED_PATH) as f:
-        _products = json.load(f)
+
+def _load_products() -> list[dict]:
+    try:
+        with open(FEED_PATH) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=503, detail=f"feed not found: {FEED_PATH}; run make seed") from None
 
 
 @app.get("/health")
 def health():
-    return {"ok": True, "products": len(_products)}
+    return {"ok": True, "products": len(_load_products())}
 
 
 @app.get("/products")
@@ -34,12 +38,13 @@ def products(
 ):
     if x_api_key != API_KEY:
         raise HTTPException(status_code=401, detail="invalid api key")
+    feed = _load_products()
     start = (page - 1) * page_size
-    items = _products[start : start + page_size]
+    items = feed[start : start + page_size]
     return {
         "page": page,
         "page_size": page_size,
-        "total": len(_products),
-        "has_more": start + page_size < len(_products),
+        "total": len(feed),
+        "has_more": start + page_size < len(feed),
         "items": items,
     }

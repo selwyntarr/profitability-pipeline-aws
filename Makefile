@@ -20,7 +20,9 @@ seed:          ## Prepare datasets and mock seeds
 	$(VENV)/python seed/prepare_data.py
 
 run-source-api:    ## Trigger the API poller Lambda manually
-	$(VENV)/awslocal lambda invoke --function-name api-poller --payload '{}' /dev/null >/dev/null && echo "api-poller invoked"
+	@$(VENV)/awslocal lambda invoke --function-name api-poller --payload '{}' --query FunctionError --output text /dev/null \
+		| grep -qx None || { echo "api-poller failed" >&2; exit 1; }
+	@echo "api-poller invoked"
 
 run-source-scrape: ## Run the real scraper -> CSV -> S3
 	$(VENV)/python sources/scraper/scrape.py
