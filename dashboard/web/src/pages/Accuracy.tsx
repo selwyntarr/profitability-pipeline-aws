@@ -21,7 +21,7 @@ const LABELS: Record<string, string> = {
 }
 
 const label = (key: string) => LABELS[key] ?? key.replaceAll('_', ' ')
-const share = (r: Rate) => (r.total ? `${Number(((r.correct / r.total) * 100).toFixed(1))}%` : 'None')
+const share = (r: Rate) => (r.total ? `${Number(((r.correct / r.total) * 100).toFixed(1))}%` : '–')
 
 const measuredOn = ({ part, products }: Matching) => {
   if (part === 'practice') {
