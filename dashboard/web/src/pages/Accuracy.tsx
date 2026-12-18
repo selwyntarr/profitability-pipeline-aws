@@ -28,7 +28,7 @@ const measuredOn = ({ part, products }: Matching) => {
     return `Measured on ${plural(products, 'practice product')}, the ones the rules were tuned on. This is not the final test.`
   }
   if (part === 'final_test') {
-    return `Final test: measured on ${plural(products, 'product')} that the rules were never tuned on.`
+    return `Final test: measured on ${plural(products, 'product')} that the rules were never tuned on. When in doubt it asks a person, because a wrong match costs more than a question.`
   }
   return `Measured on ${plural(products, 'product')} from “${part}”.`
 }
