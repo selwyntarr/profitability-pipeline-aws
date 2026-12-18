@@ -74,8 +74,8 @@ export default function Products({ version, refresh, grid: g, setGrid }: Props) 
   const groups = group
     ? keys.map((key) => ({ key, rows: shown.filter((p) => p[group] === key) })).filter((x) => x.rows.length)
     : [{ key: '', rows: shown }]
-  const priced = shown.filter((p) => p.profit != null && p.margin != null)
-  const average = (key: 'profit' | 'margin') => priced.reduce((sum, p) => sum + p[key]!, 0) / priced.length
+  const priced = shown.filter((p) => p.profit != null && p.price != null)
+  const total = (key: 'profit' | 'price') => priced.reduce((sum, p) => sum + p[key]!, 0)
 
   const sortBy = (c: Column) => set(g.sort === c.key
     ? { direction: g.direction === 1 ? -1 : 1 }
@@ -190,8 +190,8 @@ export default function Products({ version, refresh, grid: g, setGrid }: Props) 
           <span><b>{num(shown.length)}</b> {shown.length === 1 ? 'product' : 'products'}</span>
           {priced.length > 0 && (
             <>
-              <span>Average profit <b>{gbp(average('profit'))}</b></span>
-              <span>Average margin <b>{pct(average('margin'))}</b></span>
+              <span>Average profit <b>{gbp(total('profit') / priced.length)}</b></span>
+              <span>Total profit ÷ total shop price <b>{pct(total('profit') / total('price'))}</b></span>
             </>
           )}
         </span>
