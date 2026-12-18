@@ -3,7 +3,7 @@ VENV := .venv/bin
 export AWS_DEFAULT_REGION ?= eu-west-2
 
 .PHONY: up down deploy seed run-sources run-source-api run-source-scrape run-source-email \
-        demo stats test lint redrive dashboard folio clean
+        demo stats evaluate-matching test lint redrive dashboard folio clean
 
 up:            ## Start LocalStack + mock services
 	docker compose up -d --build
@@ -13,7 +13,8 @@ up:            ## Start LocalStack + mock services
 down:          ## Stop everything
 	docker compose down -v
 
-deploy:        ## Apply Terraform to LocalStack
+deploy:        ## Package the Lambdas, then apply Terraform to LocalStack
+	bash scripts/package_lambdas.sh
 	cd infra && ../$(VENV)/tflocal init -input=false >/dev/null && ../$(VENV)/tflocal apply -auto-approve
 
 seed:          ## Prepare datasets and mock seeds
@@ -45,6 +46,9 @@ stats:         ## Pipeline throughput stats
 redrive:       ## Replay messages from the DLQs
 	$(VENV)/python scripts/redrive.py
 
+evaluate-matching: ## Score matching on FOLDER (default data/practice)
+	$(VENV)/python scripts/evaluate_matching.py $(or $(FOLDER),data/practice)
+
 test:          ## Unit tests (no AWS needed)
 	$(VENV)/python -m pytest tests -x -q --ignore=tests/e2e
 
@@ -53,6 +57,10 @@ test-e2e:      ## End-to-end tests against running LocalStack
 
 lint:          ## Lint Python with Ruff
 	$(VENV)/python -m ruff check .
+
+.PHONY: compare-scans
+compare-scans: ## Make scanned price lists and score both readers on them
+	$(VENV)/python sources/scan_reader/compare_scans.py
 
 dashboard:     ## Run dashboard API + web dev server
 	cd dashboard/web && npm run dev &

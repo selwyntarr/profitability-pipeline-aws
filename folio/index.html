@@ -14,8 +14,11 @@
   <script defer src="/app.js"></script>
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="/">Pipeline Folio</a><p id="summary" class="summary"></p></header>
-  <div class="desk">
+  <header class="topbar"><a class="brand" href="/">Pipeline Folio</a>
+    <nav class="views" aria-label="Views"><a id="view-tickets" href="#">Tickets</a><a id="view-build" href="#build">Build <b id="lane-count" hidden></b></a></nav>
+    <p id="summary" class="summary"></p>
+  </header>
+  <div id="desk" class="desk">
     <aside class="queue">
       <div class="queue-tools">
         <div class="search field-with-button">
@@ -68,6 +71,11 @@
       </section>
     </aside>
   </div>
+  <main id="board" class="paper board" hidden>
+    <h1 id="board-title" tabindex="-1">Build board</h1>
+    <p id="board-error" class="message" role="status" data-error hidden></p>
+    <div id="board-content"></div>
+  </main>
   <dialog id="grilling-drawer" class="surface-dialog" aria-labelledby="grilling-drawer-title">
     <header class="drawer-header">
       <div><p id="drawer-ticket" class="ticket-code"></p><h2 id="grilling-drawer-title">Grilling sessions</h2></div>

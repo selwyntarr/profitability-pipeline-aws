@@ -41,14 +41,18 @@ file drop (semicolon CSV) ───┘                             │ stream
 
 ## Quickstart
 
-Prereqs: Docker, Python 3.12+, Node 20+, Terraform.
+Prereqs: Docker, Python 3.12+, Node 20.19+ or 22.12+, Terraform, `zip`.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env
-make demo            # seed real data → up → deploy (tflocal) → fire every source
+(cd dashboard/web && npm ci)
+make demo            # seed real data → up → package Lambdas + deploy (tflocal) → fire every source
 make dashboard       # FastAPI :8500 + web :5173  (login demo / demo123)
 ```
+
+`make deploy` repackages the Lambdas every time, so run it again after changing
+`lambdas/`, `shared/` or `config/`.
 
 Useful targets: `make stats` (throughput), `make redrive` (replay DLQs),
 `make test` / `make test-e2e`, `make lint` (Ruff, same pinned version as CI),
@@ -168,15 +172,78 @@ whole if any price, weight or order size uses a decimal point, because `1.234` c
 mean two different numbers. To try your own file, run
 `.venv/bin/python sources/file_drop/read_drop.py <path>`.
 
+## Matching
+
+`pipeline_shared/matching.py` finds a supplier's product in the shop's catalogue by
+brand, model number and title. It uses fixed rules and the standard library only.
+Prepare the catalogue once, then reuse it:
+
+```python
+catalogue = Catalogue(shop_rows)
+catalogue.match("Acme Speedlight - XB600", "Acme")
+```
+
+The result has `outcome`, `match_reason` and `shop_product` (`id`, `name` and
+`price_gbp`, which is null when the shop has no usable price).
+
+| `outcome` | When |
+|---|---|
+| `matched` | The brand and full model number are the same, or neither has a model number and the brand and title words are the same |
+| `needs_review` | Something is uncertain: similar model numbers, a different brand, or only a similar title. Also when the names differ on quantity, region, version, condition, accessory, colour or capacity. Colour and capacity count only when both names state one. `shop_product` is the best candidate |
+| `no_match` | Nothing similar is in the catalogue. `shop_product` is null |
+
+`make evaluate-matching` scores the rules on `data/practice/` and saves the result
+under `matching` in `data/reports/accuracy.json`. Use `FOLDER=` for another folder
+with the same three files. Each supplier's offer counts as one product.
+The practice score shows how the rules do on products they were built with. It is not
+the final test score.
+
 ## Layout
 
 | Path | |
 |---|---|
 | `infra/` | Terraform: S3, DynamoDB (+streams/GSIs), Lambdas, EventBridge, SQS, SNS |
 | `lambdas/` | api_poller, ingest, profitability |
-| `shared/pipeline_shared/` | shared-format parser, FX, profitability math (pure, tested) |
+| `shared/pipeline_shared/` | shared-format parser, FX, catalogue matching, profitability math (pure, tested) |
 | `mocks/` | Keepa, Seller API, supplier API, supplier website (FastAPI, deterministic) |
 | `sources/` | scraper, file drop and email inbox tooling |
 | `seed/` | dataset download and preparation |
 | `dashboard/` | FastAPI API + React/Radix web app |
 | `docs/report.html` | **the full project report** |
+
+## Scanned price lists
+
+One supplier sends crooked, faint scans. `make compare-scans` makes some, reads them
+with Tesseract and with a small vision model
+([PaddleOCR-VL](https://huggingface.co/mlx-community/PaddleOCR-VL-1.6-4bit)), and prints
+how many fields each got right. Everything runs on this computer, and no image leaves it.
+
+```bash
+brew install tesseract
+.venv/bin/pip install -r sources/scan_reader/requirements.txt
+.venv/bin/hf download mlx-community/PaddleOCR-VL-1.6-4bit   # once, about 700 MB
+make compare-scans
+```
+
+The model needs an Apple silicon Mac. After the download, no network is used.
+
+- **Scans:** made from `data/offers/email_scan.csv` if it exists, otherwise from the
+  made-up products in `sources/scan_reader/example_products.csv`. They are the same on
+  every run, and each page has one unit price too smudged to read.
+- **Row check:** unit price × pack size must equal the printed pack price, and the unit
+  price must be between 0.10 and 5,000. A row that fails, has an
+  unreadable price or repeats an item number gets `needs_review`. If only the unit price is unreadable, pack
+  price ÷ pack size is suggested, still marked for review. A row with no
+  usable price, or with any other value missing, is reported as a problem. A misread name can't be caught, and a misread weight is
+  only caught if it is outside 0.010 to 100 kg.
+- **Missing rows:** each page prints how many items it has. If the reader returns a
+  different number of rows, or the count can't be read, that is reported as a problem.
+- **Scores:** saved under `scans` in `data/reports/accuracy.json`. A field counts only if
+  it is exactly right, including the spaces and punctuation in names. "name, ignoring
+  spaces" was added after the first results were seen, and isn't in the totals. Seconds per
+  page leave out the time to load the model.
+- **Saved answers:** the model's answers are kept in `data/scans/answers/`, by image. With
+  no saved answer and no model, Tesseract reads the page and a message says so.
+
+`read_scan(pdf_path)` in `sources/scan_reader/read_scan.py` returns the rows and the
+problems.

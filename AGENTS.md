@@ -38,6 +38,7 @@ Every code change goes through `vertical-loop`, small fixes included. The main s
 - `developer` builds and never merges. `reviewer-qa` reviews, tests and merges, and never edits code or reviews its own work. `debugger` only investigates.
 - Run up to three developers and one reviewer-qa at once. Only reviewer-qa runs the full app, one pull request at a time.
 - Merge only when CI and reviewer-qa both pass. Never push to `main`, force-push or bypass a check.
+- Every GitHub action uses the `selwyntarr` account. Set it per command as in `code-guard` "Pushing", and confirm `gh api user --jq .login` prints `selwyntarr` before posting, pushing or merging anything.
 - After a third failed review, set the ticket to Blocked and ask Selwyn. `vertical-loop` lists what stops the loop sooner.
 - New code has no comments. Reasons go in the commit or pull request, and outside constraints go in the README.
 - Agents report in `caveman` style. Replies to Selwyn, Folio, commits and pull requests stay in plain English.
