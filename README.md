@@ -234,6 +234,9 @@ Each supplier's own file is kept in S3 as it arrived, under `originals/<source>/
 Only `api/`, `email/`, `email_pdf/`, `email_scan/`, `file_drop/` and `scrape/` start the ingest Lambda, so storing an
 original doesn't. The originals are uploaded first and the shared CSV last.
 
+The API uses its own field names, such as `sku` and `unit_price`, and the poller renames them.
+A product missing a field is rejected with a reason, except that the maker may be unknown.
+
 The poller tries each page up to three times when the API is down, slow, rate limited or
 returns a 5xx error. Any other refusal, such as a wrong key, fails straight away.
 

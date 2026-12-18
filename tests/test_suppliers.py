@@ -12,7 +12,7 @@ import pytest
 import uvicorn
 
 from pipeline_shared import normalize
-from test_missing_feeds import ROOT, load
+from test_missing_feeds import ROOT, SENT, load
 
 INGESTED = tuple(json.loads(
     re.search(r"for_each = toset\((\[.*?\])\)", (ROOT / "infra" / "s3.tf").read_text()).group(1)))
@@ -118,11 +118,28 @@ def test_api_failure_is_retried_once_per_run_without_losing_or_doubling_products
             assert reply["pulled"] == 198
             assert reply["retried"] == ["page 2: HTTP Error 503: Service Unavailable"]
             records, rejects, originals = ingest(s3)
-            assert [r.product_id for r in records] == [f"Test-Supplier#TST-{n}" for n in range(1, 199)]
+            assert [r.product_id for r in records] == [f"Bluewave-Global#TST-{n}" for n in range(1, 199)]
             assert rejects == []
+            assert {(r.source, r.brand, r.unit_cost_original, r.currency_original, r.weight_kg, r.moq,
+                     r.needs_review) for r in records} == {("api", "Acme", 1404.37, "USD", 0.457, 50, False)}
             for record in records:
                 item = json.loads(originals[record.original_file])["items"][record.original_row - 1]
-                assert record.product_id.endswith(f"#{item['item_number']}")
+                assert record.product_id.endswith(f"#{item['sku']}")
+
+
+@pytest.mark.parametrize("field, reason", [
+    ("sku", "missing item_number"), ("title", "missing name"), ("unit_price", "missing price"),
+    ("currency", "missing currency"), ("weight_kg", "missing weight_kg"),
+    ("min_order_qty", "missing order_size")])
+def test_an_api_product_without_a_field_is_rejected_with_a_reason(s3, monkeypatch, field, reason):
+    poller = load_poller(monkeypatch, "http://supplier/")
+    broken = {k: v for k, v in SENT.items() if k != field}
+    body = json.dumps({"items": [broken, {**SENT, "sku": "A-2"}], "total": 2, "has_more": False})
+    monkeypatch.setattr(poller, "_fetch_page", lambda *args: body.encode())
+    assert poller.handler({}, None)["pulled"] == 2
+    records, rejects, _ = ingest(s3)
+    assert [r.product_id for r in records] == ["Bluewave-Global#A-2"]
+    assert [(r.reason, r.row["original_row"]) for r in rejects] == [(reason, "1")]
 
 
 def test_file_drop_reads_decimal_commas_and_counts_the_repeated_row_once(s3, monkeypatch, tmp_path):

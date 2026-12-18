@@ -3,7 +3,7 @@
 GET /products?page=1&page_size=50  (header X-API-Key required)
 Page 2 returns 503 the first time each X-Run-Id asks for it, as a staged failure.
 Serves the feed built by seed/prepare_data.py (Abt-Buy products
-with made-up costs).
+with made-up costs) under the supplier's own field names.
 """
 
 import json
@@ -15,6 +15,10 @@ app = FastAPI(title="mock-supplier-api")
 
 FEED_PATH = os.environ.get("API_FEED", "/feeds/api_feed.json")
 API_KEY = os.environ.get("SUPPLIER_API_KEY", "demo-supplier-key")
+FIELDS = {
+    "sku": "item_number", "title": "name", "manufacturer": "brand", "unit_price": "price",
+    "currency": "currency", "weight_kg": "weight_kg", "min_order_qty": "order_size",
+}
 failed_runs: set[str] = set()
 
 
@@ -46,7 +50,8 @@ def products(
         raise HTTPException(status_code=503, detail="staged temporary failure")
     feed = _load_products()
     start = (page - 1) * page_size
-    items = feed[start : start + page_size]
+    items = [{theirs: product[ours] for theirs, ours in FIELDS.items()}
+             for product in feed[start : start + page_size]]
     return {
         "page": page,
         "page_size": page_size,

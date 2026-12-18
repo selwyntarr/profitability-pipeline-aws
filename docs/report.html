@@ -170,7 +170,7 @@ supplier API ──────poller Lambda──► CSV ─┘        │ S3 O
       <tr><th>Source</th><th>Data</th><th>Format quirks it contributes</th><th>Supplier persona</th></tr>
       <tr><td><span class="badge buy">scrape</span></td><td>196 Abt-Buy products on a local website, plus one made-up product with no price</td><td class="m">HTML pages with pagination, £1,234.50 prices</td><td>Northgate-Web</td></tr>
       <tr><td><span class="badge nodata">file_drop</span></td><td>195 Abt-Buy products in a dropped CSV, plus one made-up product sent twice</td><td class="m">semicolons, 1.234,50 EUR prices, a repeated row</td><td>Lindenhof-Handel</td></tr>
-      <tr><td><span class="badge watch">api</span></td><td>198 Abt-Buy products</td><td class="m">JSON→CSV, USD costs</td><td>Bluewave-Global</td></tr>
+      <tr><td><span class="badge watch">api</span></td><td>198 Abt-Buy products</td><td class="m">JSON with its own field names, USD costs</td><td>Bluewave-Global</td></tr>
       <tr><td><span class="badge skip">email</span></td><td>196 Abt-Buy products in an Excel file attached to an email</td><td class="m">title row above the headings, £1,234.50 prices as text</td><td>Harbour-Trading</td></tr>
       <tr><td><span class="badge skip">email_pdf</span></td><td>194 Abt-Buy products in a PDF attached to an email</td><td class="m">one table over several pages, repeated headings</td><td>Castle-Supplies</td></tr>
       <tr><td><span class="badge skip">email_scan</span></td><td>192 Abt-Buy products in a scanned PDF attached to an email</td><td class="m">crooked, faint image with smudged prices, no text</td><td>Oldbridge-Stores</td></tr>
