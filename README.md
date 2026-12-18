@@ -68,7 +68,8 @@ Useful targets: `make stats` (throughput), `make redrive` (replay DLQs),
   cost-waterfall drawer, pipeline health page, light/dark
 
 Infra is Terraform applied via `tflocal`; Lambdas are dependency-free
-(stdlib + boto3). LocalStack is pinned to 4.9 (last fully-community line).
+(stdlib + boto3). LocalStack is pinned to 4.9, the last
+fully-community line: 2026.x images require an auth token.
 
 ## Layout
 

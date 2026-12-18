@@ -1,0 +1,35 @@
+{
+  "description": "Read the Folio agent channel.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "^(startup|resume)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"$(git rev-parse --show-toplevel)/tools/session_start.py\"",
+            "timeout": 5,
+            "statusMessage": "Loading project context"
+          },
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"$(git rev-parse --show-toplevel)/folio/folio.py\" hook codex",
+            "timeout": 5,
+            "statusMessage": "Reading Folio channel"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"$(git rev-parse --show-toplevel)/folio/folio.py\" hook codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

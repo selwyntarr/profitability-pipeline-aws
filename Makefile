@@ -4,7 +4,7 @@ export AWS_DEFAULT_REGION ?= eu-west-2
 SCALE ?= demo
 
 .PHONY: up down deploy seed run-sources run-source-api run-source-scrape run-source-email \
-        demo stats test redrive dashboard clean
+        demo stats test redrive dashboard folio clean
 
 up:            ## Start LocalStack + mock services
 	docker compose up -d --build
@@ -47,6 +47,9 @@ test-e2e:      ## End-to-end tests against running LocalStack
 dashboard:     ## Run dashboard API + web dev server
 	cd dashboard/web && npm run dev &
 	set -a && . ./.env && set +a && $(VENV)/python -m uvicorn dashboard.api.main:app --reload --port 8500
+
+folio:         ## Run the local ticket planner (http://127.0.0.1:8772)
+	cd folio && python3 server.py
 
 demo: up deploy seed run-sources  ## Cold start to populated pipeline
 	@echo "Demo data flowing. Start the UI with: make dashboard"
