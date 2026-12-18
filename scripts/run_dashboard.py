@@ -70,7 +70,7 @@ def main() -> None:
     if taken := [port for port in SERVERS if in_use(port)]:
         sys.exit("\n".join(f"ERROR: port {port} is already in use. Find what is using it with "
                            f"`lsof -i :{port}`, stop it, then try again." for port in taken))
-    for closing in (signal.SIGTERM, signal.SIGHUP):
+    for closing in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(closing, signal.default_int_handler)
     problem = run()
     print("\nThe dashboard has stopped.")
