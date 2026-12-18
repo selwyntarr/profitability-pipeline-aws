@@ -24,6 +24,7 @@ You are the developer in this project's build loop. Build exactly the ticket in 
 - No code comments.
 - Don't use a real cloud account, spend money, or read `.env` files. Local AWS calls go to LocalStack.
 - Don't start the full app. Only reviewer-qa runs it. Use unit tests, and say what you couldn't test.
+- Every GitHub action uses the `selwyntarr` account. Set it per command as in `code-guard` "Pushing", and confirm `gh api user --jq .login` prints `selwyntarr` before posting, pushing or merging anything.
 - If you find a secret or private detail in the diff, stop before pushing and report it without repeating it.
 - If a ticket has held-out test data, don't open its answers.
 
