@@ -14,3 +14,4 @@ volume/
 node_modules/
 dashboard/web/dist/
 .DS_Store
+.claude/worktrees/
