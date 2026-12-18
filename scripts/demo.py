@@ -70,9 +70,10 @@ def clear() -> None:
         time.sleep(1)
     if unread:
         print(f"Clearing {len(unread)} lists that ingest never finished.")
-    for start in range(0, len(keys), 1000):
-        dashboard.s3.delete_objects(Bucket=dashboard.BUCKET, Delete={
-            "Objects": [{"Key": key} for key in keys[start:start + 1000] if key != CATALOGUE_KEY]})
+    stored = [{"Key": key} for key in keys if key != CATALOGUE_KEY]
+    for start in range(0, len(stored), 1000):
+        dashboard.s3.delete_objects(
+            Bucket=dashboard.BUCKET, Delete={"Objects": stored[start:start + 1000]})
     dashboard.s3.upload_file(CATALOGUE, dashboard.BUCKET, CATALOGUE_KEY)
     delete_items("runs", "run_id", runs)
     for table in ("products", "decisions", "profitability"):

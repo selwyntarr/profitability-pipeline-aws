@@ -29,6 +29,7 @@ class Storage(FakeS3):
         return [{"Contents": [{"Key": key} for key in self]}]
 
     def delete_objects(self, Bucket, Delete):
+        assert 1 <= len(Delete["Objects"]) <= 1000
         for item in Delete["Objects"]:
             del self[item["Key"]]
 
@@ -117,6 +118,14 @@ def test_clear_removes_everything_and_restores_the_catalogue(running):
     assert [table.items for table in running.tables.values()] == [{}, {}, {}, {}]
     assert running.purged == ["ingest-dlq", "profitability-dlq"]
     assert running.emptied == ["http://localhost:8025/api/v1/messages"]
+
+
+@pytest.mark.parametrize("stored", [0, 1000, 2001])
+def test_clear_works_with_any_number_of_files(running, stored):
+    running.s3.clear()
+    running.s3.update({demo.CATALOGUE_KEY: "", **{f"originals/{n}": "" for n in range(stored)}})
+    demo.clear()
+    assert list(running.s3) == [demo.CATALOGUE_KEY]
 
 
 def test_clear_changes_nothing_without_a_catalogue_to_restore(running, monkeypatch):
