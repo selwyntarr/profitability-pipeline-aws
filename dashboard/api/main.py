@@ -343,7 +343,7 @@ def decide(req: DecisionRequest):
     if (req.decision == "price") != (req.price_gbp is not None):
         raise HTTPException(422, "price_gbp: send a price with a price decision, and only then")
     key = {"product_id": req.product_id}
-    if not any("Item" in ddb.Table(t).get_item(Key=key) for t in ("products", "profitability")):
+    if not any(r["product_id"] == req.product_id for r in _rows()):
         raise HTTPException(404, f"There is no product {req.product_id!r}. Nothing was saved.")
     choice = {"decision": req.decision}
     if req.price_gbp is not None:
