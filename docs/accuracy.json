@@ -1,0 +1,92 @@
+{
+  "matching": {
+    "part": "final_test",
+    "products": 463,
+    "automatic_matches": 215,
+    "automatic_matches_right": 215,
+    "automatic_matches_right_pct": 100.0,
+    "products_with_a_match": 365,
+    "matches_found": 215,
+    "matches_found_pct": 58.9,
+    "matches_missed_as_no_match": 36,
+    "sent_to_a_person": 146,
+    "sent_to_a_person_pct": 31.5,
+    "sent_to_a_person_with_the_right_suggestion": 102,
+    "hidden_match_products": 98,
+    "hidden_match_no_match": 66,
+    "hidden_match_sent_to_a_person": 32,
+    "hidden_match_wrongly_matched": 0
+  },
+  "scans": {
+    "tesseract": {
+      "correct": 1021,
+      "total": 1152,
+      "fields": {
+        "item_number": {
+          "correct": 192,
+          "total": 192
+        },
+        "name": {
+          "correct": 91,
+          "total": 192
+        },
+        "price": {
+          "correct": 179,
+          "total": 192
+        },
+        "order_size": {
+          "correct": 188,
+          "total": 192
+        },
+        "pack_price": {
+          "correct": 183,
+          "total": 192
+        },
+        "weight_kg": {
+          "correct": 188,
+          "total": 192
+        }
+      },
+      "name, ignoring spaces": {
+        "correct": 113,
+        "total": 192
+      },
+      "seconds_per_page": 0.63
+    },
+    "PaddleOCR-VL-1.6-4bit": {
+      "correct": 1075,
+      "total": 1152,
+      "fields": {
+        "item_number": {
+          "correct": 192,
+          "total": 192
+        },
+        "name": {
+          "correct": 141,
+          "total": 192
+        },
+        "price": {
+          "correct": 183,
+          "total": 192
+        },
+        "order_size": {
+          "correct": 186,
+          "total": 192
+        },
+        "pack_price": {
+          "correct": 186,
+          "total": 192
+        },
+        "weight_kg": {
+          "correct": 187,
+          "total": 192
+        }
+      },
+      "name, ignoring spaces": {
+        "correct": 167,
+        "total": 192
+      },
+      "seconds_per_page": 4.53
+    }
+  }
+}

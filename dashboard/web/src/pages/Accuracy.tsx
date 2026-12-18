@@ -12,7 +12,7 @@ interface AccuracyData {
 
 const MEANINGS: Record<string, string> = {
   automatic_matches_right: 'of automatic matches were right',
-  matches_found: 'of real matches were found',
+  matches_found: 'of products with a match were matched automatically',
   sent_to_a_person: 'of products were sent to a person',
 }
 const LABELS: Record<string, string> = {
