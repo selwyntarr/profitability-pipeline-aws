@@ -295,6 +295,17 @@ def test_rejected_rows_are_explained(client):
     ]
 
 
+@pytest.mark.parametrize("original, shown", [
+    ("list.csv", "list.csv"),
+    ("email/2026-01-01/101010_list.csv", "101010_list.csv"),
+    ("https://shop.example/a/index.html", "https://shop.example/a/index.html"),
+    (None, ""),
+])
+def test_a_stored_file_is_shown_by_its_name(client, tables, original, shown):
+    tables["products"].put_item(product(1, original_file=original))
+    assert client.get("/api/products").json()["items"][0]["original_file"] == shown
+
+
 def test_a_missing_reject_file_is_reported(client):
     assert client.get("/api/sources/email").json()["unexplained"] == 3
 

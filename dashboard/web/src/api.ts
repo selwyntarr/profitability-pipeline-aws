@@ -108,7 +108,7 @@ export interface Product {
   margin: number | null
   reason: string | null
   offers: { supplier: string; unit_cost_gbp: number; landed_cost_gbp: number }[]
-  original_file: string | null
+  original_file: string
   original_row: number | null
   has_scan: boolean
   decision: Decision | null

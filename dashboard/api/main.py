@@ -193,6 +193,7 @@ def _row(item: dict, decision: dict | None) -> dict:
         shipping = weight * config.load("costs")["shipping"]["sea_freight_gbp_per_kg"]
         tax = landed - cost - shipping
     price = item.get("amazon_price_gbp") if verdict else None
+    original_file = item.get("original_file") or ""
     return {
         "product_id": item["product_id"],
         "item_number": item_number,
@@ -217,7 +218,7 @@ def _row(item: dict, decision: dict | None) -> dict:
         "margin": item.get("margin_pct") if verdict else None,
         "reason": item.get("verdict_reason") if verdict else None,
         "offers": item.get("supplier_offers") or [],
-        "original_file": item.get("original_file"),
+        "original_file": original_file if "://" in original_file else os.path.basename(original_file),
         "original_row": item.get("original_row"),
         "has_scan": _scan_path(item) is not None,
         "scored_at": item.get("scored_at"),
