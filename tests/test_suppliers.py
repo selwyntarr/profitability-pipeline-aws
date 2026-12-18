@@ -23,6 +23,7 @@ def s3(monkeypatch):
     boto3 = MagicMock()
     monkeypatch.setitem(sys.modules, "boto3", boto3)
     monkeypatch.delitem(sys.modules, "landing", raising=False)
+    monkeypatch.setenv("RAW_BUCKET", "raw")
     return boto3.client.return_value
 
 
@@ -78,6 +79,13 @@ def load_scraper(monkeypatch, url):
     return scraper
 
 
+def load_poller(monkeypatch, url):
+    monkeypatch.setenv("SUPPLIER_API_URL", url.rstrip("/"))
+    poller = load("lambdas/api_poller/handler")
+    monkeypatch.setattr(poller.time, "sleep", lambda seconds: None)
+    return poller
+
+
 def test_website_products_land_and_the_one_without_a_price_is_rejected(s3, monkeypatch, tmp_path):
     write_offers(tmp_path / "scrape.csv", offers(40, "scrape"))
     monkeypatch.setenv("SITE_OFFERS", str(tmp_path / "scrape.csv"))
@@ -97,12 +105,33 @@ def test_website_products_land_and_the_one_without_a_price_is_rejected(s3, monke
         assert f">{record.product_id.split('#')[1]}<" in rows[record.original_row - 1]
 
 
-def test_website_that_stays_down_stops_with_an_error_and_no_upload(s3, monkeypatch, tmp_path):
+def test_api_failure_is_retried_once_per_run_without_losing_or_doubling_products(
+        s3, monkeypatch, tmp_path):
+    (tmp_path / "feed.json").write_text(json.dumps(offers(198, "api")))
+    monkeypatch.setenv("API_FEED", str(tmp_path / "feed.json"))
+    with serve(load("mocks/supplier_api/app").app) as url:
+        poller = load_poller(monkeypatch, url)
+        for _ in range(2):
+            s3.reset_mock()
+            reply = poller.handler({}, None)
+            assert reply["pulled"] == 198
+            assert reply["retried"] == ["page 2: HTTP Error 503: Service Unavailable"]
+            records, rejects, originals = ingest(s3)
+            assert [r.product_id for r in records] == [f"Test-Supplier#TST-{n}" for n in range(1, 199)]
+            assert rejects == []
+            for record in records:
+                item = json.loads(originals[record.original_file])["items"][record.original_row - 1]
+                assert record.product_id.endswith(f"#{item['item_number']}")
+
+
+def test_website_or_api_that_stays_down_stops_with_an_error_and_no_upload(s3, monkeypatch, tmp_path):
     with socket.socket() as closed:
         closed.bind(("127.0.0.1", 0))
         down = f"http://127.0.0.1:{closed.getsockname()[1]}/"
     with pytest.raises(SystemExit, match="could not read the supplier website"):
         load_scraper(monkeypatch, down).main()
+    with pytest.raises(RuntimeError, match="supplier API page 1 failed, attempt 3 of 3"):
+        load_poller(monkeypatch, down).handler({}, None)
 
     write_offers(tmp_path / "scrape.csv", offers(40, "scrape"))
     monkeypatch.setenv("SITE_OFFERS", str(tmp_path / "scrape.csv"))
@@ -112,4 +141,15 @@ def test_website_that_stays_down_stops_with_an_error_and_no_upload(s3, monkeypat
                         else real_row(product))
     with serve(site.app) as url, pytest.raises(SystemExit, match="500 Server Error"):
         load_scraper(monkeypatch, url).main()
+
+    (tmp_path / "feed.json").write_text(json.dumps(offers(198, "api")))
+    monkeypatch.setenv("API_FEED", str(tmp_path / "feed.json"))
+    monkeypatch.setenv("CHUNK_ROWS", "50")
+    api = load("mocks/supplier_api/app")
+    monkeypatch.setattr(api, "failed_runs", MagicMock(__contains__=lambda self, run: False))
+    with serve(api.app) as url, pytest.raises(RuntimeError, match="page 2 failed, attempt 3 of 3"):
+        load_poller(monkeypatch, url).handler({}, None)
+    with serve(api.app) as url, pytest.raises(RuntimeError, match="page 1 failed, attempt 1 of 3.*401"):
+        monkeypatch.setenv("SUPPLIER_API_KEY", "wrong-key")
+        load_poller(monkeypatch, url).handler({}, None)
     s3.put_object.assert_not_called()
