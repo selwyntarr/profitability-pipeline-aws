@@ -32,7 +32,12 @@ function Original({ id, original: o }: { id: string; original: NonNullable<Detai
       {o.kind === 'table' && (
         <div className="scroll" tabIndex={0} role="group" aria-label={`Part of ${o.file}`}>
           <table><tbody>
-            {o.rows.map((cells, i) => <tr key={i}>{cells.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}
+            {o.rows.map((cells, i) => (
+              <tr key={i}>
+                {cells.slice(1).some(Boolean) ? cells.map((cell, j) => <td key={j}>{cell}</td>)
+                  : <td colSpan={cells.length}>{cells[0]}</td>}
+              </tr>
+            ))}
           </tbody></table>
         </div>
       )}

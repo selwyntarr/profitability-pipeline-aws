@@ -153,7 +153,7 @@ export default function Review({ version, refresh }: PageProps) {
   const undo = (id: string, name: string) => send(
     '/api/decisions/undo', { product_id: id }, () => {
       setLast({ id, name, result: 'Undone', undo: false })
-      setSelected(id)
+      setSelected(items.some((p) => p.product_id === id) ? id : item?.product_id ?? id)
     })
 
   return (
