@@ -4,7 +4,7 @@ Event-driven AWS data pipeline, run entirely locally, that answers one question:
 **which Chinese-supplier products are profitable to resell on Amazon UK?**
 
 Recreation of a production system that processed millions of SKUs — demonstrated
-here on LocalStack at up to 100k+ SKUs, with real product data and no AWS account.
+here on LocalStack with about 1,000 real products and no AWS account.
 
 > ### ⚠️ This is a recreation, not the delivered system
 >
@@ -45,26 +45,25 @@ Prereqs: Docker, Python 3.12+, Node 20+, Terraform.
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env
-make demo            # up → deploy (tflocal) → seed real data → fire all 3 sources
+make demo            # seed real data → up → deploy (tflocal) → fire all 3 sources
 make dashboard       # FastAPI :8500 + web :5173  (login demo / demo123)
 ```
 
 Useful targets: `make stats` (throughput), `make redrive` (replay DLQs),
 `make test` / `make test-e2e`, `make lint` (Ruff, same pinned version as CI),
-`SCALE=large make seed run-sources` (100k+ mode).
+`SCALE=large make run-source-scrape` (all 50 pages instead of 10).
 
 ## What's inside
 
-- **3 sources, 3 dirty schemas** → one canonical record (FX→GBP, unit parsing,
-  EAN validation, rejects quarantined to S3 with reasons)
-- **Real data**: streamed slice of Open Food Facts (real EANs) + genuine scrape;
-  supplier FOB costs are synthesized from retail (stated openly — open datasets
-  don't carry supplier costs)
+- **3 sources, one [shared CSV format](#shared-supplier-format)** → one canonical
+  record (FX→GBP, rejects quarantined to S3 with reasons)
+- **Real products**: the [Abt-Buy benchmark](#data) + genuine scrape; supplier costs
+  are synthesized from retail (stated openly — open datasets don't carry supplier costs)
 - **Scoring**: landed cost (freight/duty/import VAT) + real-fee estimates +
   returns/storage allowances → margin, ROI, breakeven, capital @ MOQ →
   BUY / WATCH / SKIP / NO_DATA with the deciding rule stored
-- **Multi-supplier dedup** by EAN (cheapest landed wins), **SNS alerts** on new
-  BUYs, **SQS DLQs** with redrive, EventBridge scheduling
+- **One score per supplier offer**: without barcodes, offers of the same product aren't
+  compared until they are matched by name. **SNS alerts** on new BUYs, **SQS DLQs** with redrive, EventBridge scheduling
 - **Dashboard**: React + Radix, demo login, server-side search/filter/sort,
   cost-waterfall drawer, pipeline health page, light/dark
 
@@ -72,15 +71,86 @@ Infra is Terraform applied via `tflocal`; Lambdas are dependency-free
 (stdlib + boto3). LocalStack is pinned to 4.9, the last
 fully-community line: 2026.x images require an auth token.
 
+## Data
+
+`make seed` downloads the Abt-Buy benchmark from Leipzig University's
+[entity resolution datasets](https://dbs.uni-leipzig.de/research/projects/benchmark-datasets-for-entity-resolution):
+1,081 Abt products, 1,092 Buy products and 1,097 known matches between them.
+The dataset is downloaded, not included in this repo, and `data/` is gitignored.
+Its page says the database group of Prof. Erhard Rahm makes it available under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); please credit that page
+and the group's VLDB 2010 paper, "Evaluation of entity resolution approaches on
+real-world match problems". The download is checked against a fixed SHA-256, and
+later runs work offline from `data/raw/`.
+
+The Abt products are shared between six made-up suppliers, one per source. Costs,
+weights and order sizes are made up too, from a fixed seed, so every run writes the
+same files. The dataset has no barcodes, so the offers have none.
+
+| `source` | Supplier | Currency |
+|---|---|---|
+| `scrape` (website) | Northgate-Web | GBP |
+| `email` (Excel attachment) | Harbour-Trading | GBP |
+| `email_pdf` | Castle-Supplies | GBP |
+| `email_scan` (scanned PDF) | Oldbridge-Stores | GBP |
+| `api` | Bluewave-Global | USD |
+| `file_drop` | Lindenhof-Handel | EUR |
+
+Today the pipeline runs the API and email suppliers, with the email price list as a
+CSV attachment, and the scraper still reads books.toscrape.com. The other suppliers'
+offers are ready for sources that don't exist yet. 30 products are sold by two to six
+suppliers at different prices, and the Nikon SB600 flash is sold by all six.
+
+| File under `data/` | Contents |
+|---|---|
+| `offers/<source>.csv` | One supplier's offers, in the shared format |
+| `shop_catalogue.csv` | The shop's products, from Buy.csv: `shop_id`, `name`, `brand`, `description`, `price`, `currency`. Price and currency are blank when the dataset has no price |
+| `practice/` | `offers.csv`, `shop_catalogue.csv` and `answers.csv` for 60% of products |
+| `final_test/` | The same three files for the other 40% |
+| `feeds/` | What the supplier API, email and Keepa mocks read |
+
+A product, its shop matches and all its offers are in one part only. `answers.csv`
+has `supplier`, `item_number`, `product_id` (the same for every supplier's offer of
+one product) and `shop_id`. An offer with several matches has several rows. `shop_id`
+is blank for about 20% of products, whose shop match is left out of the catalogue
+on purpose.
+
+Build and tune matching with `data/practice/` only. `data/final_test/answers.csv` is
+for the final score, and `data/raw/` contains every answer.
+
+## Shared supplier format
+
+Every source lands a UTF-8 CSV with these columns. `normalize.parse` reads it, and
+rejects a bad row with a reason while the other rows go through.
+
+| Column | Value |
+|---|---|
+| `supplier` | Supplier name |
+| `source` | Source name, as in the table above |
+| `item_number` | The supplier's own item number, unique within that supplier |
+| `name` | Product name |
+| `brand` | Brand, or blank if unknown |
+| `price` | Unit price in `currency`, from 0.01 to 1,000,000, digits only |
+| `currency` | A code listed in `config/fx_rates.yml` |
+| `weight_kg` | Unit weight in kilograms |
+| `order_size` | Smallest order, as a whole number of units |
+| `original_file` | File, page or feed the row came from |
+| `original_row` | Position in that file, counting the first product as 1 |
+| `needs_review` | `true` if a person should check a value, otherwise `false` |
+
+Only `brand` may be blank. A product's ID is `supplier#item_number`, so two suppliers
+can use the same item number. Without barcodes, market prices and scores are looked up
+by that ID.
+
 ## Layout
 
 | Path | |
 |---|---|
 | `infra/` | Terraform: S3, DynamoDB (+streams/GSIs), Lambdas, EventBridge, SQS, SNS |
 | `lambdas/` | api_poller, ingest, profitability |
-| `shared/pipeline_shared/` | normalizers, FX, profitability math (pure, tested) |
+| `shared/pipeline_shared/` | shared-format parser, FX, profitability math (pure, tested) |
 | `mocks/` | Keepa, Seller API, supplier API (FastAPI, deterministic) |
 | `sources/` | scraper + email inbox tooling |
-| `seed/` | real-data preparation (`--scale demo\|large`) |
+| `seed/` | dataset download and preparation |
 | `dashboard/` | FastAPI API + React/Radix web app |
 | `docs/report.html` | **the full project report** |
