@@ -142,13 +142,33 @@ Only `brand` may be blank. A product's ID is `supplier#item_number`, so two supp
 can use the same item number. Without barcodes, market prices and scores are looked up
 by that ID.
 
+## Matching
+
+`pipeline_shared/matching.py` finds a supplier's product in the shop's catalogue by
+brand, model number and title. It uses fixed rules and the standard library only.
+Prepare the catalogue once, then reuse it:
+
+```python
+catalogue = Catalogue(shop_rows)
+catalogue.match("Acme Speedlight - XB600", "Acme")
+```
+
+The result has `outcome`, `match_reason` and `shop_product` (`id`, `name` and
+`price_gbp`, which is null when the shop has no usable price).
+
+| `outcome` | When |
+|---|---|
+| `matched` | The brand and full model number are the same, or neither has a model number and the brand and title words are the same |
+| `needs_review` | Something is uncertain: similar model numbers, a different colour, capacity or pack size, a different brand, or only a similar title. `shop_product` is the best candidate |
+| `no_match` | Nothing similar is in the catalogue. `shop_product` is null |
+
 ## Layout
 
 | Path | |
 |---|---|
 | `infra/` | Terraform: S3, DynamoDB (+streams/GSIs), Lambdas, EventBridge, SQS, SNS |
 | `lambdas/` | api_poller, ingest, profitability |
-| `shared/pipeline_shared/` | shared-format parser, FX, profitability math (pure, tested) |
+| `shared/pipeline_shared/` | shared-format parser, FX, catalogue matching, profitability math (pure, tested) |
 | `mocks/` | Keepa, Seller API, supplier API (FastAPI, deterministic) |
 | `sources/` | scraper + email inbox tooling |
 | `seed/` | dataset download and preparation |
