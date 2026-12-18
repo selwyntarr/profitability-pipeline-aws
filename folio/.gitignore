@@ -1,0 +1,7 @@
+node_modules/
+__pycache__/
+
+# This repo is public: plans and channel entries stay on this machine.
+plans/
+channel/*
+!channel/README.md

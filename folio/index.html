@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pipeline Folio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/components.css">
+  <script defer src="/vendor/marked.js"></script>
+  <script defer src="/vendor/purify.js"></script>
+  <script defer src="/vendor/mermaid.js"></script>
+  <script defer src="/components.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/">Pipeline Folio</a><p id="summary" class="summary"></p></header>
+  <div class="desk">
+    <aside class="queue">
+      <div class="queue-tools">
+        <div class="search field-with-button">
+          <label class="visually-hidden" for="search">Find a ticket</label><input class="field" id="search" type="search" placeholder="Find a ticket…" autocomplete="off">
+          <button id="clear-search" class="field-button" type="button" aria-label="Clear ticket search" hidden>×</button>
+        </div>
+        <button id="new-plan" class="icon-button" type="button" aria-label="New ticket plan" title="New ticket plan">+</button>
+      </div>
+      <nav id="tickets" aria-label="Ticket plans"></nav>
+    </aside>
+    <main class="paper">
+      <p id="message" class="message" role="status" hidden></p>
+      <div id="empty" class="empty"><h1>Ticket plans</h1><p>Select a ticket to open its plan.</p></div>
+      <article id="plan" hidden>
+        <header class="plan-header">
+          <div class="ticket-meta"><span id="ticket-id" class="ticket-code"></span><span id="location"></span><span id="phase" class="phase"></span><button id="edit-plan" type="button" class="button">Edit plan</button></div>
+          <h1 id="title" tabindex="-1"></h1>
+          <p id="next-action" class="next"></p>
+          <div id="progress" class="progress" hidden>
+            <div id="progress-bar" class="progress-track" role="progressbar" aria-label="Checklist progress" aria-valuemin="0" aria-valuenow="0" aria-valuemax="1"><span></span></div>
+            <p id="progress-label"></p>
+          </div>
+        </header>
+        <div id="body" class="plan-body"></div>
+        <section class="decision" aria-label="Your decision">
+          <label for="decision-note" id="decision-label"></label>
+          <textarea id="decision-note" class="field" rows="1" maxlength="900"></textarea>
+          <div class="decision-actions">
+            <button id="decide" type="button" class="button primary"></button>
+            <button id="ask-changes" type="button" class="button">Ask for changes</button>
+            <button id="ask-grill" type="button" class="button">Grill me on it</button>
+          </div>
+        </section>
+      </article>
+    </main>
+    <aside class="log">
+      <div class="log-heading"><h2>Channel</h2>
+        <div role="group" aria-label="Choose channel entries"><button id="channel-ticket" type="button" aria-pressed="true">This ticket</button><button id="channel-all" type="button" aria-pressed="false">All</button></div>
+      </div>
+      <form id="reply-form" class="reply">
+        <p id="reply-target" hidden><span></span> <button id="cancel-reply" type="button">Cancel</button></p>
+        <label class="visually-hidden" for="reply">Message</label>
+        <input id="reply" class="field" maxlength="900" autocomplete="off" placeholder="Leave a note for Claude…">
+        <button type="submit" class="button">Post</button>
+      </form>
+      <ol id="channel-list" class="channel-list" reversed></ol>
+      <section class="grilling-nav" aria-labelledby="grilling-heading">
+        <div class="log-heading"><h2 id="grilling-heading">Grilling sessions</h2><button id="new-session" type="button" class="icon-button" aria-label="New grilling session" title="New grilling session">+</button></div>
+        <nav id="session-links" aria-label="Grilling sessions"></nav>
+      </section>
+    </aside>
+  </div>
+  <dialog id="grilling-drawer" class="surface-dialog" aria-labelledby="grilling-drawer-title">
+    <header class="drawer-header">
+      <div><p id="drawer-ticket" class="ticket-code"></p><h2 id="grilling-drawer-title">Grilling sessions</h2></div>
+      <button id="close-grilling" class="icon-button" type="button" aria-label="Close grilling sessions" autofocus>×</button>
+    </header>
+    <div class="drawer-actions">
+      <div id="session-picker" class="picker" hidden>
+        <button id="drawer-sessions" class="field picker-trigger" type="button" aria-label="Choose a grilling session" aria-describedby="session-selection" aria-haspopup="listbox" aria-expanded="false" aria-controls="session-options"><span id="session-selection"></span><span class="chevron" aria-hidden="true"></span></button>
+        <div id="session-options" class="popover picker-options" role="listbox" aria-label="Grilling sessions" hidden></div>
+      </div>
+      <button id="edit-session" type="button" class="button">Edit session</button>
+      <button id="add-session" type="button" class="button">New session</button>
+    </div>
+    <div id="drawer-content" class="drawer-content">
+      <p id="drawer-date" class="drawer-date"></p>
+      <div id="drawer-body" class="plan-body"></div>
+    </div>
+  </dialog>
+  <dialog id="editor" class="surface-dialog" aria-labelledby="edit-title">
+    <form id="plan-form" novalidate>
+      <header class="editor-header"><h2 id="edit-title">Edit plan</h2><button class="icon-button close" type="button" id="close-editor" aria-label="Close editor">×</button></header>
+      <fieldset id="plan-fields" class="form-fields">
+        <label>Ticket ID<input class="field" name="id" maxlength="32" required placeholder="PIPE-T10"></label>
+        <div class="picker">
+          <label for="plan-phase">Phase</label>
+          <div class="field-with-button">
+            <input class="field" id="plan-phase" name="phase" maxlength="60" required autocomplete="off">
+            <button id="phase-picker" class="field-button" type="button" aria-label="Choose a phase" aria-haspopup="listbox" aria-expanded="false" aria-controls="phase-options"><span class="chevron" aria-hidden="true"></span></button>
+          </div>
+          <div id="phase-options" class="popover picker-options" role="listbox" aria-label="Phases" hidden></div>
+        </div>
+        <label>Title<input class="field" name="title" maxlength="180" required></label>
+        <label>Project<input class="field" name="project" maxlength="100" required></label>
+        <label class="span-two">Next action<input class="field" name="next" maxlength="400" required></label>
+      </fieldset>
+      <fieldset id="session-fields" class="form-fields" hidden disabled>
+        <label>Session title<input class="field" name="session-title" maxlength="180" required></label>
+        <div class="picker">
+          <label for="session-date">Session date</label>
+          <div class="field-with-button">
+            <input class="field" id="session-date" name="session-date" type="text" maxlength="10" placeholder="YYYY-MM-DD" autocomplete="off" required>
+            <button id="calendar-trigger" class="field-button" type="button" aria-label="Choose a session date" aria-haspopup="dialog" aria-expanded="false" aria-controls="session-calendar"><span class="calendar-icon" aria-hidden="true"></span></button>
+          </div>
+          <div id="session-calendar" class="popover calendar" role="dialog" aria-label="Session calendar" hidden>
+            <div class="calendar-header">
+              <button id="calendar-previous" class="icon-button" type="button" aria-label="Previous month">‹</button>
+              <span id="calendar-month" aria-live="polite"></span>
+              <button id="calendar-next" class="icon-button" type="button" aria-label="Next month">›</button>
+            </div>
+            <div id="calendar-days" class="calendar-grid"></div>
+          </div>
+        </div>
+      </fieldset>
+      <label id="source-label" for="source">Plan in Markdown</label>
+      <textarea class="field" id="source" name="body" spellcheck="false"></textarea>
+      <p class="editor-help">Supports task lists, tables, and fenced <code>mermaid</code> diagrams.</p>
+      <p id="edit-error" class="form-error" role="alert" hidden></p>
+      <footer class="editor-actions"><button class="button" id="cancel-editor" type="button">Cancel</button><button class="button primary" type="submit">Save plan</button></footer>
+    </form>
+  </dialog>
+  <dialog id="discard-draft" class="surface-dialog confirm-dialog" aria-labelledby="discard-title">
+    <form method="dialog">
+      <h2 id="discard-title">Discard unsaved edits?</h2>
+      <p>Your changes since the last save will be lost.</p>
+      <footer class="editor-actions">
+        <button class="button" value="keep" autofocus>Keep editing</button>
+        <button class="button danger" value="discard">Discard edits</button>
+      </footer>
+    </form>
+  </dialog>
+</body>
+</html>
