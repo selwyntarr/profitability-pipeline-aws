@@ -12,7 +12,7 @@ import re
 import sys
 import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal
 from difflib import SequenceMatcher
@@ -24,11 +24,12 @@ from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared"))
 from pipeline_shared import config
+from pipeline_shared.decisions import ANSWERS, supplier_price
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("CONFIG_DIR", os.path.join(ROOT, "config"))
@@ -38,7 +39,7 @@ USER = os.environ.get("DASHBOARD_USER", "demo")
 PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "demo123")
 SECRET = os.environ.get("DASHBOARD_SECRET", "change-me-session-secret").encode()
 BUCKET = os.environ.get("RAW_BUCKET", "raw-supplier-data")
-SCAN_DIR = os.path.join(ROOT, "data", "scans")
+SCANS = "originals/email_scan/"
 ACCURACY_FILE = os.path.join(ROOT, "data", "reports", "accuracy.json")
 CACHE_TTL_S = 15
 MAX_REJECTS = 200
@@ -52,7 +53,6 @@ SOURCES = {
     "file_drop": "File drop",
 }
 VERDICTS = ("BUY", "WATCH", "SKIP", "NO_DATA")
-ANSWERS = {"match": ("same", "different"), "price": ("price",)}
 
 app = FastAPI(title="profitability-dashboard-api")
 app.add_middleware(
@@ -162,14 +162,18 @@ def _cached_scan(table_name: str) -> list[dict]:
     return items
 
 
-def _s3_text(key: str, **kwargs) -> str | None:
+def _s3_bytes(key: str, **kwargs) -> bytes | None:
     try:
-        body = s3.get_object(Bucket=BUCKET, Key=key, **kwargs)["Body"].read()
+        return s3.get_object(Bucket=BUCKET, Key=key, **kwargs)["Body"].read()
     except ClientError as exc:
         if exc.response["Error"]["Code"] in ("NoSuchKey", "InvalidRange"):
             return None
         raise
-    return body.decode("utf-8", "replace")
+
+
+def _s3_text(key: str, **kwargs) -> str | None:
+    body = _s3_bytes(key, **kwargs)
+    return None if body is None else body.decode("utf-8", "replace")
 
 
 def _stage(item: dict) -> str:
@@ -180,14 +184,27 @@ def _stage(item: dict) -> str:
     return "not_matched_yet"
 
 
+def _last_answer(question: str | None, about: str | None, decision: dict | None) -> dict | None:
+    """Find the newest answer to the question a row asks now, and whether it still fits."""
+    for answer in [decision, *reversed(decision.get("previous") or [])] if question and decision else []:
+        if answer.get("question") == question:
+            return {"decision": answer.get("decision"), "price_gbp": answer.get("price_gbp"),
+                    "outdated": answer.get("about") != about}
+    return None
+
+
 def _row(item: dict, decision: dict | None) -> dict:
     """Turn one product, joined with its result, into the shape the pages use."""
     stage = _stage(item)
-    verdict = None
-    if stage in ("matched", "not_matched_yet") and item.get("verdict") in VERDICTS:
-        verdict = item["verdict"]
+    verdict = item["verdict"] if stage == "matched" and item.get("verdict") in VERDICTS else None
     supplier, _, item_number = item["product_id"].partition("#")
     shop = item.get("shop_product")
+    question = about = None
+    if stage == "needs_review":
+        question = "price" if item.get("needs_review") else "match"
+        about = supplier_price(item) if question == "price" else (shop or {}).get("id")
+    answer = _last_answer(question, about, decision)
+    answered = answer and answer["decision"] != "not_sure" and not answer["outdated"]
     cost, landed, weight = (item.get(k) for k in ("unit_cost_gbp", "landed_cost_gbp", "weight_kg"))
     shipping = tax = None
     if None not in (cost, landed, weight):
@@ -205,40 +222,49 @@ def _row(item: dict, decision: dict | None) -> dict:
         "end": verdict or {"needs_review": "WAITING", "no_match": "NO_MATCH"}.get(stage, "NO_RESULT"),
         "shop_product": shop,
         "match_reason": item.get("match_reason"),
-        "question": ("price" if item.get("needs_review") else "match") if stage == "needs_review" else None,
+        "question": question,
+        "about": about,
+        "open": bool(question and not answered),
+        "answer": answer,
         "cost": cost,
         "cost_original": item.get("unit_cost_original"),
         "currency": item.get("currency_original"),
         "shipping": shipping,
         "tax": tax,
         "price": price,
-        "price_is_real": price is not None and bool(shop) and shop.get("price_gbp") == price,
         "fees": item.get("total_fees_gbp") if verdict else None,
         "allowances": item.get("allowances_gbp") if verdict else None,
         "profit": item.get("profit_gbp") if verdict else None,
         "margin": item.get("margin_pct") if verdict else None,
         "reason": item.get("verdict_reason") if verdict else None,
-        "offers": item.get("supplier_offers") or [],
         "original_file": original_file if "://" in original_file else os.path.basename(original_file),
         "original_row": item.get("original_row"),
-        "has_scan": _scan_path(item) is not None,
+        "has_scan": _scan_key(item) is not None,
         "scored_at": item.get("scored_at"),
         "decision": decision and {k: decision.get(k) for k in ("decision", "price_gbp", "decided_at")},
+        "pending": item.get("decided_at") != (decision or {}).get("decided_at"),
     }
 
 
 def _rows() -> list[dict]:
     items = {p["product_id"]: p for p in _cached_scan("products")}
+    decisions = {d["product_id"]: d for d in _scan("decisions")}
+    if any(result.get("decided_at") != decisions.get(result["product_id"], {}).get("decided_at")
+           for result in _cached_scan("profitability")):
+        _cache.pop("profitability", None)
     for result in _cached_scan("profitability"):
         items[result["product_id"]] = {**items.get(result["product_id"], {}), **result}
-    decisions = {d["product_id"]: d for d in _scan("decisions")}
-    return [_row(item, decisions.get(key)) for key, item in items.items()]
-
-
-def _is_open(row: dict) -> bool:
-    """Whether a row still needs a person, given the decision saved for it."""
-    question = row["question"]
-    return question is not None and (row["decision"] or {}).get("decision") not in ANSWERS[question]
+    offers = defaultdict(list)
+    for item in items.values():
+        if _stage(item) == "matched":
+            offers[item["shop_product"]["id"]].append(
+                {k: item[k] for k in ("product_id", "supplier", "unit_cost_gbp", "landed_cost_gbp")})
+    for same_product in offers.values():
+        same_product.sort(key=lambda offer: offer["landed_cost_gbp"])
+    rows = [_row(item, decisions.get(key)) for key, item in items.items()]
+    for row in rows:
+        row["offers"] = offers[row["shop_product"]["id"]] if row["stage"] == "matched" else []
+    return rows
 
 
 def _latest_runs() -> list[dict]:
@@ -276,8 +302,8 @@ def overview():
         "rejected": rejected,
         "sources": sources,
         "flow": [{"stage": stage, "end": end, "count": n} for (stage, end), n in flow.items()],
-        "to_review": sum(map(_is_open, rows)),
-        "decided_waiting": sum(r["stage"] == "needs_review" and not _is_open(r) for r in rows),
+        "to_review": sum(r["open"] for r in rows),
+        "pending": sum(r["pending"] for r in rows),
         "best_buys": buys[:5],
         "updated_at": max([r["scored_at"] or "" for r in rows]
                           + [r["finished_at"] for r in runs], default="") or None,
@@ -319,11 +345,11 @@ def review():
         if r["question"] == "match" and r["shop_product"]:
             r["name_marks"] = _differences(r["name"], r["shop_product"]["name"])
             r["shop_marks"] = _differences(r["shop_product"]["name"], r["name"])
-    waiting = sorted(filter(_is_open, rows), key=lambda r: (r["decision"] is not None, r["product_id"]))
-    decided = [r for r in rows if r["decision"] and not _is_open(r)]
+    waiting = sorted((r for r in rows if r["open"]), key=lambda r: (r["answer"] is not None, r["product_id"]))
+    decided = [r for r in rows if r["decision"]]
     return {
         "items": waiting,
-        "decided": sorted(decided, key=lambda r: r["decision"]["decided_at"], reverse=True),
+        "decided": sorted(decided, key=lambda r: r["decision"]["decided_at"] or "", reverse=True),
         "matching_started": any(r["stage"] != "not_matched_yet" for r in rows),
     }
 
@@ -333,6 +359,7 @@ class UndoRequest(BaseModel):
 
 
 class DecisionRequest(UndoRequest):
+    about: str | None = None
     decision: Literal["same", "different", "not_sure", "price"]
     price_gbp: float | None = Field(None, strict=True, ge=0.01, le=1_000_000, allow_inf_nan=False)
 
@@ -345,30 +372,34 @@ def decide(req: DecisionRequest):
     if (req.decision == "price") != (req.price_gbp is not None):
         raise HTTPException(422, "price_gbp: send a price with a price decision, and only then")
     key = {"product_id": req.product_id}
+    _cache.clear()
     row = next((r for r in _rows() if r["product_id"] == req.product_id), None)
     if not row:
         raise HTTPException(404, f"There is no product {req.product_id!r}. Nothing was saved.")
     if not row["question"]:
         raise HTTPException(422, "decision: this product isn't waiting for review. Nothing was saved.")
-    allowed = (*ANSWERS[row["question"]], "not_sure")
+    allowed = ANSWERS[row["question"]]
     if req.decision not in allowed:
         raise HTTPException(422, f"decision: this product needs a {row['question']} decision, "
                                  f"which is one of: {', '.join(allowed)}. Nothing was saved.")
-    choice = {"decision": req.decision}
+    if req.about not in (None, row["about"]):
+        raise HTTPException(409, "This product changed while you were looking at it. Nothing was saved.")
+    choice = {"decision": req.decision, "question": row["question"], "about": row["about"]}
     if req.price_gbp is not None:
         choice["price_gbp"] = Decimal(str(req.price_gbp))
     table = ddb.Table("decisions")
     with _decision_lock:
         current = table.get_item(Key=key, ConsistentRead=True).get("Item")
-        if current and {k: current[k] for k in ("decision", "price_gbp") if k in current} == choice:
+        if current and {k: current[k] for k in ("decision", "question", "about", "price_gbp")
+                        if k in current} == choice:
             return {"ok": True}
         earlier = []
         if current:
-            earlier = [*current["previous"],
+            earlier = [*current.get("previous", []),
                        {k: v for k, v in current.items() if k not in ("product_id", "previous")}]
         table.put_item(Item={
             **key, **choice, "previous": earlier,
-            "decided_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "decided_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
         })
     return {"ok": True}
 
@@ -381,7 +412,7 @@ def undo(req: UndoRequest):
         current = table.get_item(Key=key, ConsistentRead=True).get("Item")
         if not current:
             raise HTTPException(404, f"There is no decision to undo for {req.product_id!r}.")
-        if current["previous"]:
+        if current.get("previous"):
             *earlier, last = current["previous"]
             table.put_item(Item={**key, **last, "previous": earlier})
         else:
@@ -389,21 +420,20 @@ def undo(req: UndoRequest):
     return {"ok": True}
 
 
-def _scan_path(item: dict) -> str | None:
-    name = item.get("original_file") or ""
-    path = os.path.join(SCAN_DIR, name)
-    if item.get("source") == "email_scan" and name == os.path.basename(name) and os.path.isfile(path):
-        return path
-    return None
+def _scan_key(item: dict) -> str | None:
+    key = item.get("original_file") or ""
+    is_scan = item.get("source") == "email_scan" and key.startswith(SCANS) and key.lower().endswith(".pdf")
+    return key if is_scan and ".." not in key.split("/") else None
 
 
 @app.get("/api/scan", dependencies=[Depends(require_auth)])
 def scan_file(product_id: str):
     item = ddb.Table("products").get_item(Key={"product_id": product_id}).get("Item")
-    path = item and _scan_path(item)
-    if not path:
+    key = item and _scan_key(item)
+    scan = key and _s3_bytes(key)
+    if not scan:
         raise HTTPException(404, "There is no scan for this product.")
-    return FileResponse(path, content_disposition_type="inline")
+    return Response(scan, media_type="application/pdf", headers={"Content-Disposition": "inline"})
 
 
 @app.get("/api/sources", dependencies=[Depends(require_auth)])

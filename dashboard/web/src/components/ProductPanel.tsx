@@ -4,7 +4,6 @@ import { gbp, pct, type Product } from '../api'
 import Verdict from './Verdict'
 
 const NO_VERDICT: Record<string, string> = {
-  NO_DATA: 'There is no shop price for this product, so there is nothing to compare the cost with.',
   WAITING: 'The pipeline isn’t sure about this product. It gets a verdict after someone has reviewed it.',
   NO_MATCH: 'The shop doesn’t sell this product, so there is no price to compare the cost with.',
   NO_RESULT: 'The pipeline has received this product but hasn’t given it a result yet.',
@@ -58,6 +57,7 @@ export default function ProductPanel({ product: p, onClose }: { product?: Produc
               {p.stage === 'not_matched_yet' && <p>Not matched to a shop product yet.</p>}
               {p.match_reason && <p>{p.match_reason}</p>}
               {NO_VERDICT[p.end] && <p>{NO_VERDICT[p.end]}</p>}
+              {p.end === 'NO_DATA' && p.reason && <p>There is no verdict, because {p.reason}.</p>}
               {p.price != null && <Steps product={p} price={p.price} />}
               {p.margin != null && (
                 <p>
@@ -67,12 +67,12 @@ export default function ProductPanel({ product: p, onClose }: { product?: Produc
               )}
               {p.offers.length > 1 && (
                 <>
-                  <h2>Who sells it</h2>
+                  <h2>Who sells it, cheapest first</h2>
                   <table>
                     <thead><tr><th>Supplier</th><th className="r">Cost</th><th className="r">With shipping and tax</th></tr></thead>
                     <tbody>
                       {p.offers.map((o) => (
-                        <tr key={o.supplier}>
+                        <tr key={o.product_id}>
                           <td>{o.supplier}</td>
                           <td className="r">{gbp(o.unit_cost_gbp)}</td>
                           <td className="r">{gbp(o.landed_cost_gbp)}</td>
@@ -87,7 +87,7 @@ export default function ProductPanel({ product: p, onClose }: { product?: Produc
                 <dt>Supplier</dt><dd>{p.supplier}</dd>
                 {p.original_file && <><dt>File</dt><dd>{p.original_file}{p.original_row ? `, row ${p.original_row}` : ''}</dd></>}
                 <dt>Product name</dt><dd>Real</dd>
-                {p.price != null && <><dt>Shop price</dt><dd>{p.price_is_real ? 'Real' : 'Made up for the demo'}</dd></>}
+                {p.price != null && <><dt>Shop price</dt><dd>Real</dd></>}
                 <dt>Cost, shipping, tax and fees</dt><dd>Made up for the demo</dd>
               </dl>
             </>
