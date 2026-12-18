@@ -24,6 +24,7 @@ def s3(monkeypatch):
     monkeypatch.setitem(sys.modules, "boto3", boto3)
     monkeypatch.delitem(sys.modules, "landing", raising=False)
     monkeypatch.setenv("RAW_BUCKET", "raw")
+    monkeypatch.setattr(sys, "path", [str(ROOT / "sources" / "file_drop"), *sys.path])
     return boto3.client.return_value
 
 
@@ -122,6 +123,54 @@ def test_api_failure_is_retried_once_per_run_without_losing_or_doubling_products
             for record in records:
                 item = json.loads(originals[record.original_file])["items"][record.original_row - 1]
                 assert record.product_id.endswith(f"#{item['item_number']}")
+
+
+def test_file_drop_reads_decimal_commas_and_counts_the_repeated_row_once(s3, monkeypatch, tmp_path):
+    write_offers(tmp_path / "file_drop.csv", offers(2, "file_drop"))
+    make_drop, read_drop = load("sources/file_drop/make_drop"), load("sources/file_drop/read_drop")
+    monkeypatch.setattr(make_drop, "OFFERS", str(tmp_path / "file_drop.csv"))
+    monkeypatch.setattr(make_drop, "DROP", str(tmp_path / "drop" / "offers.csv"))
+    make_drop.main()
+    dropped = (tmp_path / "drop" / "offers.csv").read_bytes()
+    assert dropped.count(b";1.234,50;EUR;0,5;10") == 2
+    read_drop.main(make_drop.DROP)
+
+    records, rejects, originals = ingest(s3)
+    assert [(r.product_id, r.unit_cost_original, r.currency_original, r.weight_kg, r.original_row)
+            for r in records] == [
+        ("Lindenhof-Handel#TST-1", 1404.37, "USD", 0.457, 1),
+        ("Lindenhof-Handel#TST-2", 1404.37, "USD", 0.457, 2),
+        ("Lindenhof-Handel#LDH-9999", 1234.50, "EUR", 0.5, 3)]
+    [(original, content)] = originals.items()
+    assert content == dropped
+    assert {r.original_file for r in records} == {original}
+    assert [(r.reason, r.row["original_row"]) for r in rejects] == [
+        (f"repeats the item in row 3 of {original}", "4")]
+
+
+HEADER = "item_number;name;brand;price;currency;weight_kg;order_size\n"
+GOOD = "A-1;Widget;;1.234,50;EUR;0,5;10\n"
+
+
+@pytest.mark.parametrize("content, reason", [
+    (None, "No such file"),
+    (b"", "expected the columns"),
+    (HEADER.encode(), "no products"),
+    ((HEADER + GOOD).replace(";", ",").encode(), "expected the columns"),
+    ((HEADER + GOOD + "A-2;Widget;;1,50\n").encode(), "row 2 has the wrong number of columns"),
+    ((HEADER + GOOD + "A-2;Widget;;1.50;EUR;0,5;10\n").encode(), "row 2: '1.50' is not written like"),
+    ((HEADER + GOOD + "A-2;Widget;;1,50;EUR;0.457;10\n").encode(), "row 2: '0.457' is not written like"),
+    ((HEADER + GOOD + 'A-2;"Widget;;1,50;EUR;0,5;10\n').encode(), "unexpected end of data"),
+    ((HEADER + GOOD + "A-2;Käse;;1,50;EUR;0,5;10\n").encode("latin-1"), "can't decode"),
+])
+def test_unusable_drop_file_is_refused_whole(s3, tmp_path, content, reason):
+    path = tmp_path / "offers.csv"
+    if content is not None:
+        path.write_bytes(content)
+    with pytest.raises(SystemExit) as stop:
+        load("sources/file_drop/read_drop").main(str(path))
+    assert reason in stop.value.code and "Nothing was uploaded" in stop.value.code
+    s3.put_object.assert_not_called()
 
 
 def test_website_or_api_that_stays_down_stops_with_an_error_and_no_upload(s3, monkeypatch, tmp_path):

@@ -28,7 +28,7 @@ def main() -> None:
     for it in items:
         by_source[it["source"]].append(it)
 
-    print(f"{'source':<8} {'files':>6} {'rows':>9} {'accepted':>9} {'rejected':>9} {'rows/s':>8}  last run")
+    print(f"{'source':<10} {'files':>6} {'rows':>9} {'accepted':>9} {'rejected':>9} {'rows/s':>8}  last run")
     total_rows = 0
     for source, runs in sorted(by_source.items()):
         rows = sum(int(r["rows_in"]) for r in runs)
@@ -37,7 +37,7 @@ def main() -> None:
         times = sorted(datetime.fromisoformat(r["finished_at"]) for r in runs)
         span = max((times[-1] - times[0]).total_seconds(), 1.0)
         total_rows += rows
-        print(f"{source:<8} {len(runs):>6} {rows:>9} {acc:>9} {rej:>9} "
+        print(f"{source:<10} {len(runs):>6} {rows:>9} {acc:>9} {rej:>9} "
               f"{rows / span:>8.0f}  {times[-1].isoformat()}")
     print(f"\ntotal rows processed: {total_rows} across {len(items)} ingest invocations")
 

@@ -32,7 +32,12 @@ run-source-email:  ## Generate supplier emails, parse inbox -> CSV -> S3
 	$(VENV)/python sources/email_ingest/generate_emails.py
 	$(VENV)/python sources/email_ingest/parse_inbox.py
 
-run-sources: run-source-api run-source-scrape run-source-email  ## Fire all three sources
+.PHONY: run-source-file-drop
+run-source-file-drop: ## Drop the supplier's file, read it -> CSV -> S3
+	$(VENV)/python sources/file_drop/make_drop.py
+	$(VENV)/python sources/file_drop/read_drop.py
+
+run-sources: run-source-api run-source-scrape run-source-email run-source-file-drop  ## Fire every source
 
 stats:         ## Pipeline throughput stats
 	$(VENV)/python scripts/stats.py
