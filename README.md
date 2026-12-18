@@ -41,14 +41,18 @@ file drop (semicolon CSV) ───┘                             │ stream
 
 ## Quickstart
 
-Prereqs: Docker, Python 3.12+, Node 20+, Terraform.
+Prereqs: Docker, Python 3.12+, Node 20.19+ or 22.12+, Terraform, `zip`.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env
-make demo            # seed real data → up → deploy (tflocal) → fire every source
+(cd dashboard/web && npm ci)
+make demo            # seed real data → up → package Lambdas + deploy (tflocal) → fire every source
 make dashboard       # FastAPI :8500 + web :5173  (login demo / demo123)
 ```
+
+`make deploy` repackages the Lambdas every time, so run it again after changing
+`lambdas/`, `shared/` or `config/`.
 
 Useful targets: `make stats` (throughput), `make redrive` (replay DLQs),
 `make test` / `make test-e2e`, `make lint` (Ruff, same pinned version as CI),
@@ -203,13 +207,39 @@ every email there that it hasn't handled yet. The inbox is
 Mailpit is pinned to v1.35.1, with its check for new versions turned off. It keeps emails
 until its container is removed or restarted.
 
+## Matching
+
+`pipeline_shared/matching.py` finds a supplier's product in the shop's catalogue by
+brand, model number and title. It uses fixed rules and the standard library only.
+Prepare the catalogue once, then reuse it:
+
+```python
+catalogue = Catalogue(shop_rows)
+catalogue.match("Acme Speedlight - XB600", "Acme")
+```
+
+The result has `outcome`, `match_reason` and `shop_product` (`id`, `name` and
+`price_gbp`, which is null when the shop has no usable price).
+
+| `outcome` | When |
+|---|---|
+| `matched` | The brand and full model number are the same, or neither has a model number and the brand and title words are the same |
+| `needs_review` | Something is uncertain: similar model numbers, a different brand, or only a similar title. Also when the names differ on quantity, region, version, condition, accessory, colour or capacity. Colour and capacity count only when both names state one. `shop_product` is the best candidate |
+| `no_match` | Nothing similar is in the catalogue. `shop_product` is null |
+
+`make evaluate-matching` scores the rules on `data/practice/` and saves the result
+under `matching` in `data/reports/accuracy.json`. Use `FOLDER=` for another folder
+with the same three files. Each supplier's offer counts as one product.
+The practice score shows how the rules do on products they were built with. It is not
+the final test score.
+
 ## Layout
 
 | Path | |
 |---|---|
 | `infra/` | Terraform: S3, DynamoDB (+streams/GSIs), Lambdas, EventBridge, SQS, SNS |
 | `lambdas/` | api_poller, ingest, profitability |
-| `shared/pipeline_shared/` | shared-format parser, FX, profitability math (pure, tested) |
+| `shared/pipeline_shared/` | shared-format parser, FX, catalogue matching, profitability math (pure, tested) |
 | `mocks/` | Keepa, Seller API, supplier API, supplier website (FastAPI, deterministic) |
 | `sources/` | scraper, file drop, email and scan tooling |
 | `seed/` | dataset download and preparation |
