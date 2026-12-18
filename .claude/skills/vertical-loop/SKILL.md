@@ -29,7 +29,7 @@ Stop and tell Selwyn if any of these fails.
 
 Set the phase to Building.
 
-Record every step change on Folio's build board, from the main checkout, with `python3 folio/folio.py lane PIPE-T<n> --lane <n> --step build|cleanup|pr|review|merged`, or `--back <round>` after a failed review. Show Selwyn the board it prints.
+Record every step change on Folio's build board, from the main checkout, with `python3 folio/folio.py lane PIPE-T<n> --lane <n> --step build|cleanup|pr|review|merged`, or `--back <round>` after a failed review. If a ticket is Blocked, move it back with `queue`. Show Selwyn the board it prints.
 
 ## Running tickets in parallel
 

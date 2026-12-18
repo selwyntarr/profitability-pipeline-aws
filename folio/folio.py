@@ -279,9 +279,8 @@ def set_queue(args):
     if not after:
         raise ValueError("Say what the ticket waits for with --after.")
     with editing_build(args.ticket) as build:
-        old = build.get(args.ticket, NOT_STARTED)
-        if old["step"] != "queued":
-            raise ValueError(f"{args.ticket} is already {'merged' if old['step'] == 'merged' else 'in lane ' + str(old['lane'])}.")
+        if build.get(args.ticket, NOT_STARTED)["step"] == "merged":
+            raise ValueError(f"{args.ticket} is already merged.")
         build[args.ticket] = {**NOT_STARTED, "note": after}
     print_board(args)
 
@@ -380,7 +379,7 @@ def main():
     lane_cmd.add_argument("--pr", type=positive, help="pull request number")
     lane_cmd.set_defaults(run=set_lane)
 
-    queue_cmd = commands.add_parser("queue", help="add or update a waiting ticket")
+    queue_cmd = commands.add_parser("queue", help="add or update a waiting ticket, or move one out of its lane")
     queue_cmd.add_argument("ticket", type=ticket_arg)
     queue_cmd.add_argument("--after", required=True, help="what the ticket waits for")
     queue_cmd.set_defaults(run=set_queue)

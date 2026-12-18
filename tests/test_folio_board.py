@@ -124,6 +124,16 @@ def test_starting_a_lane_takes_the_ticket_out_of_the_queue(run, get):
     assert view["queue"] == [] and view["total"] == 1
 
 
+def test_queue_takes_a_ticket_out_of_its_lane(run, get):
+    run("lane", "DEMO-T1", "--lane", "1", "--step", "review", "--note", "Checking")
+    run("queue", "DEMO-T1", "--after", "a decision")
+    view = get("/api/build")[1]
+    assert view["lanes"] == []
+    assert [(item["ticket"], item["note"]) for item in view["queue"]] == [("DEMO-T1", "a decision")]
+    run("lane", "DEMO-T2", "--lane", "1", "--step", "build")
+    run("lane", "DEMO-T1", "--lane", "2", "--step", "build")
+
+
 def test_merged_frees_the_lane_and_keeps_the_pull_request(run, get):
     run("lane", "DEMO-T1", "--lane", "1", "--step", "pr", "--pr", "5")
     run("lane", "DEMO-T1", "--lane", "1", "--step", "merged")
@@ -146,10 +156,11 @@ def test_merged_frees_the_lane_and_keeps_the_pull_request(run, get):
     (["lane", "DEMO-T1", "--lane", "1", "--back", "1", "--step", "review"], "Leave out --step"),
     (["lane", "DEMO-T1", "--lane", "1"], "Give a --step"),
     (["lane", "DEMO-T1", "--lane", "1", "--step", "merged"], "Give the pull request number"),
-    (["queue", "DEMO-T1", "--after", "DEMO-T2"], "already in lane 1"),
+    (["queue", "DEMO-T4", "--after", "DEMO-T2"], "DEMO-T4 is already merged"),
     (["queue", "DEMO-T2", "--after", " "], "what the ticket waits for"),
 ])
 def test_refused_commands_explain_and_change_nothing(run, build_file, capsys, args, message):
+    run("lane", "DEMO-T4", "--lane", "1", "--step", "merged", "--pr", "7")
     run("lane", "DEMO-T1", "--lane", "1", "--step", "build")
     before = build_file.read_bytes()
     with pytest.raises(SystemExit) as stopped:

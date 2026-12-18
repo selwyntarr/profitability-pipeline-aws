@@ -36,7 +36,7 @@ python3 folio/folio.py board
 ```
 
 - The steps are `build`, `cleanup`, `pr`, `review` and `merged`. `--back` returns the ticket to the build step and shows the review round.
-- Starting a lane takes the ticket out of the queue. `merged` frees the lane and needs a pull request number, given then or on an earlier step.
+- Starting a lane takes the ticket out of the queue. `queue` takes an unmerged ticket out of its lane, for a blocked ticket or a lane change. `merged` frees the lane and needs a pull request number, given then or on an earlier step.
 - A note lasts until the ticket changes step.
 - The board lives in `build.json`. If that file is damaged, the board says so and the Tickets view still works. Delete it to start an empty board.
 
