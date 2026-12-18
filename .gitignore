@@ -6,6 +6,7 @@ __pycache__/
 data/
 inbox/
 *.zip
+build/
 .terraform/
 .terraform.lock.hcl
 terraform.tfstate*
