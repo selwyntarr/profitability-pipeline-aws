@@ -162,6 +162,10 @@ The result has `outcome`, `match_reason` and `shop_product` (`id`, `name` and
 | `needs_review` | Something is uncertain: similar model numbers, a different colour, capacity or pack size, a different brand, or only a similar title. `shop_product` is the best candidate |
 | `no_match` | Nothing similar is in the catalogue. `shop_product` is null |
 
+`make evaluate-matching` scores the rules on `data/practice/` and saves the result
+under `matching` in `data/reports/accuracy.json`. Use `FOLDER=` for another folder
+with the same three files. Each supplier's offer counts as one product.
+
 ## Layout
 
 | Path | |

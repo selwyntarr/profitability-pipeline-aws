@@ -3,7 +3,7 @@ VENV := .venv/bin
 export AWS_DEFAULT_REGION ?= eu-west-2
 
 .PHONY: up down deploy seed run-sources run-source-api run-source-scrape run-source-email \
-        demo stats test lint redrive dashboard folio clean
+        demo stats evaluate-matching test lint redrive dashboard folio clean
 
 up:            ## Start LocalStack + mock services
 	docker compose up -d --build
@@ -38,6 +38,9 @@ stats:         ## Pipeline throughput stats
 
 redrive:       ## Replay messages from the DLQs
 	$(VENV)/python scripts/redrive.py
+
+evaluate-matching: ## Score matching on FOLDER (default data/practice)
+	$(VENV)/python scripts/evaluate_matching.py $(or $(FOLDER),data/practice)
 
 test:          ## Unit tests (no AWS needed)
 	$(VENV)/python -m pytest tests -x -q --ignore=tests/e2e
