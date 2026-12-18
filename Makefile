@@ -13,7 +13,8 @@ up:            ## Start LocalStack + mock services
 down:          ## Stop everything
 	docker compose down -v
 
-deploy:        ## Apply Terraform to LocalStack
+deploy:        ## Package the Lambdas, then apply Terraform to LocalStack
+	bash scripts/package_lambdas.sh
 	cd infra && ../$(VENV)/tflocal init -input=false >/dev/null && ../$(VENV)/tflocal apply -auto-approve
 
 seed:          ## Prepare datasets and mock seeds

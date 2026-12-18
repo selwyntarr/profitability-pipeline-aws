@@ -40,14 +40,18 @@ supplier API (EventBridge) ──┘                             │ stream
 
 ## Quickstart
 
-Prereqs: Docker, Python 3.12+, Node 20+, Terraform.
+Prereqs: Docker, Python 3.12+, Node 20+, Terraform, `zip`.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env
-make demo            # seed real data → up → deploy (tflocal) → fire all 3 sources
+(cd dashboard/web && npm ci)
+make demo            # seed real data → up → package Lambdas + deploy (tflocal) → fire all 3 sources
 make dashboard       # FastAPI :8500 + web :5173  (login demo / demo123)
 ```
+
+`make deploy` repackages the Lambdas every time, so run it again after changing
+`lambdas/`, `shared/` or `config/`.
 
 Useful targets: `make stats` (throughput), `make redrive` (replay DLQs),
 `make test` / `make test-e2e`, `make lint` (Ruff, same pinned version as CI),
