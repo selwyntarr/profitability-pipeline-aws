@@ -1,97 +1,82 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
-import * as Switch from '@radix-ui/react-switch'
-import { api, timeShort } from './api'
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { api, num, useApi, when, type Overview as OverviewData } from './api'
+import { startingGrid } from './grid'
+import Accuracy from './pages/Accuracy'
 import Login from './pages/Login'
 import Overview from './pages/Overview'
 import Products from './pages/Products'
-import Pipeline from './pages/Pipeline'
+import Review from './pages/Review'
+import Sources from './pages/Sources'
 
-interface Summary {
-  total_scored: number
-  verdicts: Record<string, number>
-  by_source: Record<string, number>
-  pct_profitable: number
-  best_margin: number
-  capital_top10_gbp: number
-  top_opportunities: import('./api').Product[]
-  last_scored_at: string | null
-  last_ingested_at: string | null
-}
+const PAGES = ['Overview', 'Products', 'Review', 'Sources', 'Accuracy']
 
-export type { Summary }
-
-function Layout({ summary }: { summary: Summary | null }) {
+function Layout() {
   const navigate = useNavigate()
-  const [dark, setDark] = useState(
-    () => window.matchMedia('(prefers-color-scheme: dark)').matches,
-  )
+  const { pathname } = useLocation()
+  const [version, setVersion] = useState(0)
+  const [grid, setGrid] = useState(startingGrid)
+  const refresh = useCallback(() => setVersion((v) => v + 1), [])
+  const overview = useApi<OverviewData>('/api/overview', version)
+  const page = { version, refresh }
+
   useEffect(() => {
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-  }, [dark])
+    const timer = setInterval(refresh, 30_000)
+    return () => clearInterval(timer)
+  }, [refresh])
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+
+  const toReview = overview.data?.to_review ?? 0
+  useEffect(() => {
+    document.querySelector('nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [pathname, toReview])
 
   const logout = async () => {
-    await api('/api/logout', { method: 'POST' })
+    await api('/api/logout', {}).catch(() => null)
     navigate('/login')
   }
 
   return (
-    <div className="layout">
-      <aside className="sidebar">
-        <div className="brand">
-          Profitability Pipeline
-          <small>China suppliers → UK Amazon</small>
-        </div>
-        <nav className="nav">
-          <NavLink to="/overview">Overview</NavLink>
-          <NavLink to="/products">Products</NavLink>
-          <NavLink to="/pipeline">Pipeline</NavLink>
+    <div className={pathname === '/products' ? 'app full' : 'app'}>
+      <header>
+        <b>Pipeline</b>
+        <nav aria-label="Pages">
+          {PAGES.map((name) => (
+            <NavLink key={name} to={`/${name.toLowerCase()}`}>
+              {name}
+              {name === 'Review' && toReview > 0 && (
+                <i>{num(toReview)}<span className="sr-only"> to review</span></i>
+              )}
+            </NavLink>
+          ))}
         </nav>
-        <div className="foot">
-          <label className="filterlabel" style={{ justifyContent: 'space-between' }}>
-            Dark mode
-            <Switch.Root className="switch-root" checked={dark} onCheckedChange={setDark}>
-              <Switch.Thumb className="switch-thumb" />
-            </Switch.Root>
-          </label>
-          <button className="btn" onClick={logout}>Log out</button>
+        <div className="note">
+          {overview.data?.updated_at && <span>Data from {when(overview.data.updated_at)}</span>}
+          <button onClick={logout}>Log out</button>
         </div>
-      </aside>
-      <div className="main">
-        <div className="topbar">
-          <h1>Dashboard</h1>
-          <span className="freshness">
-            last updated {timeShort(summary?.last_scored_at ?? summary?.last_ingested_at)}
-          </span>
-        </div>
-        <div className="content">
-          <Routes>
-            <Route path="/overview" element={<Overview summary={summary} />} />
-            <Route path="/products" element={<Products />} />
-            <Route path="/pipeline" element={<Pipeline />} />
-            <Route path="*" element={<Navigate to="/overview" replace />} />
-          </Routes>
-        </div>
-      </div>
+      </header>
+      <main>
+        <Routes>
+          <Route path="/overview" element={<Overview {...page} />} />
+          <Route path="/products" element={<Products grid={grid} setGrid={setGrid} {...page} />} />
+          <Route path="/review" element={<Review {...page} />} />
+          <Route path="/sources" element={<Sources {...page} />} />
+          <Route path="/accuracy" element={<Accuracy {...page} />} />
+          <Route path="*" element={<Navigate to="/overview" replace />} />
+        </Routes>
+      </main>
     </div>
   )
 }
 
 export default function App() {
-  const [summary, setSummary] = useState<Summary | null>(null)
-  const refresh = useCallback(() => {
-    api<Summary>('/api/summary').then(setSummary).catch(() => {})
-  }, [])
-  useEffect(() => {
-    refresh()
-    const t = setInterval(refresh, 30_000)
-    return () => clearInterval(t)
-  }, [refresh])
-
   return (
     <Routes>
-      <Route path="/login" element={<Login onLogin={refresh} />} />
-      <Route path="*" element={<Layout summary={summary} />} />
+      <Route path="/login" element={<Login />} />
+      <Route path="*" element={<Layout />} />
     </Routes>
   )
 }

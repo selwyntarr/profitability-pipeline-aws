@@ -55,3 +55,14 @@ resource "aws_dynamodb_table" "runs" {
     type = "S"
   }
 }
+
+resource "aws_dynamodb_table" "decisions" {
+  name         = "decisions"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "product_id"
+
+  attribute {
+    name = "product_id"
+    type = "S"
+  }
+}
