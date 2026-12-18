@@ -3,8 +3,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
-data/raw/
-data/feeds/
+data/
 inbox/
 *.zip
 .terraform/

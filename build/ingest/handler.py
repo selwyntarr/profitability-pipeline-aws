@@ -1,4 +1,4 @@
-"""Ingest Lambda: S3 ObjectCreated → parse by source prefix → normalize →
+"""Ingest Lambda: S3 ObjectCreated → parse the shared CSV format →
 batch-upsert DynamoDB `products`; bad rows land in rejected/ with reasons;
 a run summary lands in the `runs` table for the Pipeline page."""
 

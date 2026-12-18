@@ -1,219 +1,217 @@
-"""Prepare real product data and build the three source feeds.
+"""Build the project's supplier offers, shop catalogue and source feeds.
 
-Downloads a slice of the Open Food Facts dump (real EAN-barcoded products)
-by streaming the gzipped TSV and stopping once enough valid rows are
-collected — the full dump is ~9 GB and is never fully downloaded. If the
-network is unavailable, falls back to the committed sample in data/sample/.
-
-Outputs (data/feeds/):
-  api_feed.json     — supplier API products (real EANs, synthesized FOB costs)
-  email/*.csv       — messy price-list CSVs for the email source
-  keepa_seed.json   — real market overrides for the Keepa mock (empty when
-                      no Amazon UK dataset is configured; the mock then
-                      synthesizes deterministically)
-
-Supplier costs are synthesized as a seeded fraction of simulated UK retail
-(open datasets carry retail prices, not FOB costs) — stated in the README.
+Downloads the Abt-Buy benchmark into data/raw/ once, then writes the same
+files on every run. The README's "Data" section describes each output.
 """
 
-import argparse
 import csv
-import gzip
+import hashlib
+import http.client
 import io
 import json
 import os
-import re
 import sys
 import urllib.request
+import zipfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(
+    ROOT := os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shared"))
 sys.path.insert(0, os.path.join(ROOT, "mocks"))
-import marketsim  # noqa: E402
+import marketsim
+from pipeline_shared import fx
+from pipeline_shared.normalize import COLUMNS
 
-OFF_URL = "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz"
-RAW_DIR = os.path.join(ROOT, "data", "raw")
-FEEDS_DIR = os.path.join(ROOT, "data", "feeds")
-SAMPLE = os.path.join(ROOT, "data", "sample", "off_sample.csv")
+os.environ.setdefault("CONFIG_DIR", os.path.join(ROOT, "config"))
+DATA_DIR = os.path.join(ROOT, "data")
+DATASET_URL = "https://dbs.uni-leipzig.de/files/datasets/Abt-Buy.zip"
+DATASET_SHA256 = "b9ff2937d97371b7a00b0a97033213bfbdee24e8f1a0718a41ea8364472a8ff8"
 
-SCALES = {
-    "demo": {"api": 400, "email": 300, "email_chunk": 150},
-    "large": {"api": 60_000, "email": 40_000, "email_chunk": 5_000},
+SEED = "abt-buy-v1"
+SUPPLIERS = {
+    "scrape": ("Northgate-Web", "NGW", "GBP", "website.csv"),
+    "email": ("Harbour-Trading", "HBT", "GBP", "pricelist_001.csv"),
+    "email_pdf": ("Castle-Supplies", "CTS", "GBP", "pricelist.pdf"),
+    "email_scan": ("Oldbridge-Stores", "OBS", "GBP", "pricelist_scan.pdf"),
+    "api": ("Bluewave-Global", "BWG", "USD", "api_feed.json"),
+    "file_drop": ("Lindenhof-Handel", "LDH", "EUR", "offers.csv"),
 }
-
-FIELDS = ["code", "product_name", "brands", "quantity", "categories_en"]
-
-
-def stream_off_rows(needed: int):
-    """Stream the OFF dump, yielding valid rows until `needed` collected."""
-    req = urllib.request.Request(OFF_URL, headers={"User-Agent": "profit-pipeline-demo/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        gz = gzip.GzipFile(fileobj=resp)
-        text = io.TextIOWrapper(gz, encoding="utf-8", errors="replace")
-        reader = csv.DictReader(text, delimiter="\t")
-        got = 0
-        for row in reader:
-            code = (row.get("code") or "").strip()
-            name = (row.get("product_name") or "").strip()
-            if not (code.isdigit() and 8 <= len(code) <= 13 and len(name) >= 3):
-                continue
-            yield {f: (row.get(f) or "").strip() for f in FIELDS}
-            got += 1
-            if got >= needed:
-                return
+SHOWCASE_ID = "18960"
+SHARED_PRODUCTS = 30
+PRACTICE_SHARE = 0.6
+SHOP_COLUMNS = ["shop_id", "name", "brand", "description", "price", "currency"]
+ANSWER_COLUMNS = ["supplier", "item_number", "product_id", "shop_id"]
 
 
-def load_or_download(scale: str, needed: int) -> list[dict]:
-    os.makedirs(RAW_DIR, exist_ok=True)
-    cache = os.path.join(RAW_DIR, f"off_{scale}.csv")
-    if os.path.exists(cache):
-        with open(cache, newline="") as f:
-            rows = list(csv.DictReader(f))
-        if len(rows) >= needed:
-            print(f"using cached {cache} ({len(rows)} rows)")
-            return rows[:needed]
+def _valid(content: bytes) -> bool:
+    return hashlib.sha256(content).hexdigest() == DATASET_SHA256
+
+
+def load_dataset() -> list[list[dict]]:
+    path = os.path.join(DATA_DIR, "raw", "Abt-Buy.zip")
+    content = b""
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            content = f.read()
+    if not _valid(content):
+        print(f"downloading {DATASET_URL}")
+        with urllib.request.urlopen(DATASET_URL, timeout=30) as resp:
+            content = resp.read()
+        if not _valid(content):
+            raise ValueError("the downloaded file is not the expected dataset")
+        _write(path, content)
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        return [
+            list(csv.DictReader(io.StringIO(archive.read(name).decode("latin-1"), newline="")))
+            for name in ("Abt.csv", "Buy.csv", "abt_buy_perfectMapping.csv")
+        ]
+
+
+def _write(path: str, content: bytes) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    partial = f"{path}.partial"
     try:
-        print(f"streaming {needed} rows from Open Food Facts …")
-        rows = list(stream_off_rows(needed))
-        if len(rows) < min(needed, 100):
-            raise RuntimeError(f"only {len(rows)} rows streamed")
-        with open(cache, "w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=FIELDS)
-            w.writeheader()
-            w.writerows(rows)
-        print(f"cached {len(rows)} rows -> {cache}")
-        return rows
-    except Exception as exc:  # network-less fallback
-        print(f"WARN: download failed ({exc}); falling back to committed sample")
-        with open(SAMPLE, newline="") as f:
-            rows = list(csv.DictReader(f))
-        # tile the sample deterministically up to `needed`
-        out = []
-        i = 0
-        while len(out) < needed:
-            r = dict(rows[i % len(rows)])
-            if i >= len(rows):  # derive a distinct synthetic EAN for repeats
-                r["code"] = f"{int(r['code']) + i:013d}"[:13]
-            out.append(r)
-            i += 1
-        return out
+        with open(partial, "wb") as f:
+            f.write(content)
+        os.replace(partial, path)
+    finally:
+        if os.path.exists(partial):
+            os.remove(partial)
 
 
-WEIGHT_RE = re.compile(r"([\d.,]+)\s*(kg|g|l|ml|cl)\b", re.I)
+def _csv(columns: list[str], rows: list[dict]) -> bytes:
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=columns)
+    writer.writeheader()
+    writer.writerows(rows)
+    return buf.getvalue().encode("utf-8")
 
 
-def weight_kg(row: dict, ean: str) -> float:
-    m = WEIGHT_RE.search(row.get("quantity") or "")
-    if m:
-        try:
-            val = float(m.group(1).replace(",", "."))
-            unit = m.group(2).lower()
-            factor = {"kg": 1.0, "g": 0.001, "l": 1.0, "ml": 0.001, "cl": 0.01}[unit]
-            w = val * factor
-            if 0.005 <= w <= 25:
-                return round(w, 3)
-        except ValueError:
-            pass
-    return marketsim.weight_kg_for(ean)
+def _usd(price: str) -> str:
+    return price.replace("$", "").replace(",", "").strip()
 
 
-def build_api_feed(rows: list[dict]) -> list[dict]:
-    feed = []
-    for i, row in enumerate(rows):
-        ean = row["code"]
-        price = marketsim.market(ean)["price_gbp"]
-        cost_gbp = marketsim.supplier_cost_gbp(ean, price)
-        r = marketsim._rng(f"{ean}:apiquirks")
-        item = {
-            "sku": f"GZF-{i:06d}",
-            "ean": ean if r.random() > 0.04 else None,  # occasional nulls
-            "name": row["product_name"],
-            "brand": row["brands"] or None,
-            "unit_cost_usd": round(cost_gbp / 0.79, 2),
-            "weight_g": int(weight_kg(row, ean) * 1000) if r.random() > 0.06 else None,
-            "moq": r.choice([50, 100, 200, 500]),
-            "category": (row.get("categories_en") or "").split(",")[0] or None,
-        }
-        feed.append(item)
-    return feed
+def group_products(abt: list[dict], buy: list[dict], mapping: list[dict]) -> dict:
+    """Map every product to the group of products it is linked to by a match."""
+    groups = {("abt", r["id"]): {("abt", r["id"])} for r in abt}
+    groups |= {("buy", r["id"]): {("buy", r["id"])} for r in buy}
+    for pair in mapping:
+        merged = groups["abt", pair["idAbt"]] | groups["buy", pair["idBuy"]]
+        for member in merged:
+            groups[member] = merged
+    return {member: min(group) for member, group in groups.items()}
 
 
-def build_email_chunks(rows: list[dict], chunk_size: int) -> int:
-    email_dir = os.path.join(FEEDS_DIR, "email")
-    os.makedirs(email_dir, exist_ok=True)
-    for old in os.listdir(email_dir):
-        os.remove(os.path.join(email_dir, old))
-    headers = ["Item No.", "Description", "EAN Code", "FOB Price USD", "Weight (KG)", "MOQ"]
-    n_chunks = 0
-    for start in range(0, len(rows), chunk_size):
-        chunk = rows[start : start + chunk_size]
-        path = os.path.join(email_dir, f"pricelist_{n_chunks + 1:03d}.csv")
-        with open(path, "w", newline="") as f:
-            w = csv.writer(f)
-            w.writerow(headers)
-            for j, row in enumerate(chunk):
-                ean = row["code"]
-                price = marketsim.market(ean)["price_gbp"]
-                cost_usd = round(marketsim.supplier_cost_gbp(ean, price) / 0.79, 2)
-                r = marketsim._rng(f"{ean}:emailquirks")
-                sku = f"SZH-{start + j:06d}"
-                # ~2% deliberately malformed rows exercise the reject path
-                bad = r.random()
-                if bad < 0.007:
-                    w.writerow([sku, row["product_name"], ean, "", "", "100"])  # no price
-                elif bad < 0.014:
-                    w.writerow([sku, row["product_name"], "N/A", cost_usd, "", "100"])  # bad EAN
-                elif bad < 0.02:
-                    f.write("#### PRICE VALID UNTIL END OF MONTH ####\n")  # garbage line
-                else:
-                    w.writerow([
-                        sku, row["product_name"], ean, cost_usd,
-                        weight_kg(row, ean), r.choice([50, 100, 200, 500]),
-                    ])
-        n_chunks += 1
-    return n_chunks
+def choose_sellers(abt: list[dict]) -> dict[str, list[str]]:
+    """Give each product one supplier, and the shared ones two to six."""
+    rng = marketsim._rng(f"{SEED}:sellers")
+    ids = [r["id"] for r in abt]
+    rng.shuffle(ids)
+    ids.sort(key=lambda abt_id: abt_id != SHOWCASE_ID)
+    sources = list(SUPPLIERS)
+    sellers = {}
+    for i, abt_id in enumerate(ids):
+        if i < SHARED_PRODUCTS:
+            sellers[abt_id] = rng.sample(sources, 6 - i % 5)
+        else:
+            sellers[abt_id] = [sources[i % len(sources)]]
+    return sellers
 
 
-def ensure_sample(rows: list[dict]) -> None:
-    if os.path.exists(SAMPLE):
-        return
-    os.makedirs(os.path.dirname(SAMPLE), exist_ok=True)
-    with open(SAMPLE, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS)
-        w.writeheader()
-        w.writerows(rows[:300])
-    print(f"committed offline sample -> {SAMPLE}")
+def build(abt: list[dict], buy: list[dict], mapping: list[dict]) -> dict[str, bytes]:
+    """Return the content of every output file, keyed by path under data/."""
+    group_of = group_products(abt, buy, mapping)
+    order = sorted(set(group_of.values()))
+    marketsim._rng(f"{SEED}:split").shuffle(order)
+    order.sort(key=lambda group: group != ("abt", SHOWCASE_ID))
+    practice = set(order[: round(len(order) * PRACTICE_SHARE)])
+    hidden = set(order[4::5])
+
+    matches: dict[str, list[str]] = {}
+    for pair in mapping:
+        matches.setdefault(pair["idAbt"], []).append(pair["idBuy"])
+    shop_price = {r["id"]: _usd(r["price"]) for r in buy}
+    brands = {r["manufacturer"].split()[0].lower() for r in buy if r["manufacturer"].strip()}
+
+    shop = {"practice": [], "final_test": []}
+    for r in buy:
+        group = group_of["buy", r["id"]]
+        if group not in hidden:
+            shop["practice" if group in practice else "final_test"].append({
+                "shop_id": r["id"], "name": r["name"], "brand": r["manufacturer"],
+                "description": r["description"], "price": shop_price[r["id"]],
+                "currency": "USD" if shop_price[r["id"]] else "",
+            })
+
+    offers = {source: [] for source in SUPPLIERS}
+    parts = {"practice": ([], []), "final_test": ([], [])}
+    keepa = {}
+    sellers = choose_sellers(abt)
+    for r in abt:
+        abt_id, group = r["id"], group_of["abt", r["id"]]
+        rng = marketsim._rng(f"{SEED}:{abt_id}:product")
+        matched = matches.get(abt_id, [])
+        known = [_usd(r["price"]), *(shop_price[m] for m in matched)]
+        retail_usd = next((float(p) for p in known if p), rng.uniform(20, 300))
+        retail_gbp = fx.to_gbp(retail_usd, "USD")
+        market_gbp = round(retail_gbp * rng.uniform(0.9, 1.1), 2)
+        cost_gbp = marketsim.supplier_cost_gbp(f"{SEED}:{abt_id}", retail_gbp)
+        first_word = r["name"].split()[0]
+        part_offers, part_answers = parts["practice" if group in practice else "final_test"]
+        for i, source in enumerate(sellers[abt_id]):
+            supplier, prefix, currency, original_file = SUPPLIERS[source]
+            row = len(offers[source]) + 1
+            item_number = f"{prefix}-{row:04d}"
+            offer = {
+                "supplier": supplier,
+                "source": source,
+                "item_number": item_number,
+                "name": r["name"],
+                "brand": first_word if first_word.lower() in brands else "",
+                "price": f"{cost_gbp * (1 + i * 0.05) / fx.to_gbp(1, currency):.2f}",
+                "currency": currency,
+                "weight_kg": marketsim.weight_kg_for(f"{SEED}:{abt_id}"),
+                "order_size": marketsim._rng(f"{SEED}:{item_number}").choice([10, 20, 50, 100]),
+                "original_file": original_file,
+                "original_row": row,
+                "needs_review": "false",
+            }
+            offers[source].append(offer)
+            part_offers.append(offer)
+            visible = [] if group in hidden else matched
+            part_answers.extend({
+                "supplier": supplier, "item_number": item_number,
+                "product_id": abt_id, "shop_id": shop_id,
+            } for shop_id in visible or [""])
+            product_id = f"{supplier}#{item_number}"
+            if marketsim.has_market_data(product_id):
+                keepa[product_id] = {"price_gbp": market_gbp}
+
+    files = {f"offers/{source}.csv": _csv(COLUMNS, rows) for source, rows in offers.items()}
+    files["shop_catalogue.csv"] = _csv(
+        SHOP_COLUMNS, sorted(shop["practice"] + shop["final_test"], key=lambda r: int(r["shop_id"])))
+    for part, (part_offers, part_answers) in parts.items():
+        files[f"{part}/offers.csv"] = _csv(COLUMNS, part_offers)
+        files[f"{part}/shop_catalogue.csv"] = _csv(SHOP_COLUMNS, shop[part])
+        files[f"{part}/answers.csv"] = _csv(ANSWER_COLUMNS, part_answers)
+    files["feeds/api_feed.json"] = json.dumps(offers["api"]).encode()
+    files["feeds/email/pricelist_001.csv"] = files["offers/email.csv"]
+    files["feeds/keepa_seed.json"] = json.dumps(keepa).encode()
+    return files
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--scale", choices=SCALES, default=os.environ.get("SCALE", "demo"))
-    args = ap.parse_args()
-    cfg = SCALES[args.scale]
-
-    total = cfg["api"] + cfg["email"]
-    rows = load_or_download(args.scale, total)
-    ensure_sample(rows)
-    os.makedirs(FEEDS_DIR, exist_ok=True)
-
-    # overlap ~5% of email rows with API EANs so the multi-supplier
-    # (same EAN, two suppliers) comparison has real cases to show
-    overlap = max(int(cfg["email"] * 0.05), 5)
-    api_rows = rows[: cfg["api"]]
-    email_rows = rows[cfg["api"] - overlap : cfg["api"] + cfg["email"] - overlap]
-    feed = build_api_feed(api_rows)
-    with open(os.path.join(FEEDS_DIR, "api_feed.json"), "w") as f:
-        json.dump(feed, f)
-    n_chunks = build_email_chunks(email_rows, cfg["email_chunk"])
-
-    # Keepa overrides: real Amazon UK data would land here; without a Kaggle
-    # dataset configured the mock synthesizes everything deterministically.
-    seed_path = os.path.join(FEEDS_DIR, "keepa_seed.json")
-    if not os.path.exists(seed_path):
-        with open(seed_path, "w") as f:
-            json.dump({}, f)
-
-    print(f"scale={args.scale}: api_feed={len(feed)} products, "
-          f"email={len(email_rows)} rows in {n_chunks} chunks")
+    try:
+        files = build(*load_dataset())
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        sys.exit(f"ERROR: could not prepare the Abt-Buy dataset: {exc}\n"
+                 f"Nothing was written. Connect to the internet and run `make seed` again.")
+    email_dir = os.path.join(DATA_DIR, "feeds", "email")
+    if os.path.isdir(email_dir):
+        for old in os.listdir(email_dir):
+            os.remove(os.path.join(email_dir, old))
+    for name, content in files.items():
+        _write(os.path.join(DATA_DIR, name), content)
+    print(f"wrote {len(files)} files -> {DATA_DIR}")
 
 
 if __name__ == "__main__":

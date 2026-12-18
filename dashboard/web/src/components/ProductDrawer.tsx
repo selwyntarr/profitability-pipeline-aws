@@ -20,7 +20,7 @@ export default function ProductDrawer({ ean, onClose }: { ean: string | null; on
   const [p, setP] = useState<Product | null>(null)
   useEffect(() => {
     setP(null)
-    if (ean) api<Product>(`/api/products/${ean}`).then(setP).catch(() => {})
+    if (ean) api<Product>(`/api/products/${encodeURIComponent(ean)}`).then(setP).catch(() => {})
   }, [ean])
 
   const price = p?.amazon_price_gbp ?? 0
