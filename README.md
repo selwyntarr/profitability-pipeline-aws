@@ -31,12 +31,15 @@ capabilities, architecture, profitability model, ops runbook, design decisions.
 
 ```
 supplier website (scraper) ──┐
-email (Excel, PDF lists) ────┤
+email (Excel, PDF, scans) ───┤
 supplier API (EventBridge) ──┼─► S3 raw ─► ingest λ ─► DynamoDB products
 file drop (semicolon CSV) ───┘                             │ stream
-                                mock Keepa + Seller API ◄─ profitability λ ─► SNS new-BUY
-                                                           ▼
-                                          DynamoDB profitability ─► FastAPI ─► React dashboard
+                S3 shop catalogue, mock Keepa ─► profitability λ ─► SNS new-BUY
+                          + mock Seller API         ▲ stream │
+                                                    │        ▼
+                                 DynamoDB decisions ┘   DynamoDB profitability
+                                          ▲                  ▼
+                                          └── FastAPI ◄─► React dashboard
 ```
 
 ## Quickstart
@@ -47,12 +50,13 @@ Prereqs: Docker, Python 3.12+, Node 20.19+ or 22.12+, Terraform, `zip`.
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env
 (cd dashboard/web && npm ci)
-make demo            # seed real data → up → package Lambdas + deploy (tflocal) → fire every source
+make demo            # seed real data → up → deploy Lambdas and the shop catalogue → fire every source
 make dashboard       # FastAPI :8500 + web :5173  (login demo / demo123)
 ```
 
-`make deploy` repackages the Lambdas every time, so run it again after changing
-`lambdas/`, `shared/` or `config/`.
+`make deploy` repackages the Lambdas and uploads the shop catalogue every time, so run it
+again after changing `lambdas/`, `shared/`, `config/` or the catalogue. It needs `make seed`
+to have run once.
 
 Useful targets: `make stats` (throughput), `make redrive` (replay DLQs),
 `make test` / `make test-e2e`, `make lint` (Ruff, same pinned version as CI),
@@ -61,15 +65,17 @@ and [emails](#supplier-emails).
 
 ## What's inside
 
-- **5 sources, one [shared CSV format](#shared-supplier-format)** → one canonical
+- **6 sources, one [shared CSV format](#shared-supplier-format)** → one canonical
   record (FX→GBP, rejects quarantined to S3 with reasons)
 - **Real products**: the [Abt-Buy benchmark](#data); supplier costs
   are synthesized from retail (stated openly — open datasets don't carry supplier costs)
-- **Scoring**: landed cost (freight/duty/import VAT) + real-fee estimates +
+- **[Matching](#matching)**: each supplier product is matched by name to the shop's catalogue.
+  Uncertain ones wait for a person
+- **Scoring**: only matched products, at the shop's price. Landed cost (freight/duty/import VAT) + real-fee estimates +
   returns/storage allowances → margin, ROI, breakeven, capital @ MOQ →
   BUY / WATCH / SKIP / NO_DATA with the deciding rule stored
-- **One score per supplier offer**: without barcodes, offers of the same product aren't
-  compared until they are matched by name. **SNS alerts** on new BUYs, **SQS DLQs** with redrive, EventBridge scheduling
+- **One score per supplier offer**: offers matched to the same shop product are compared in the
+  dashboard, cheapest first. **SNS alerts** on new BUYs, **SQS DLQs** with redrive, EventBridge scheduling
 - **[Dashboard](#dashboard)**: what came in, what happened to it and what is worth
   reselling, behind a demo login
 
@@ -86,20 +92,17 @@ fully-community line: 2026.x images require an auth token.
 | Overview | Every row flowing from its source to a decision, and the best buys |
 | Products | A read-only grid with views, grouping, sorting, search and hidden columns. Arrow keys move between cells and Enter opens the costs behind a verdict |
 | Review | Uncertain matches and hard-to-read prices, for a person to decide |
-| Sources | What each supplier sent, and which rows were rejected and why |
+| Sources | Part of each supplier's original file beside the same product in the shared format, and which rows were rejected and why |
 | Accuracy | How often matching and scan reading are right |
 
 - **Counting**: a row that is sent again counts once. Rejected rows come from the newest
   run of each file, where file names that differ only by date and time are the same file.
-- **Real or made up**: product names and matched shop prices are real. Costs, shipping,
-  tax, fees, sales estimates and the prices of unmatched products are made up.
-- **Matching** isn't connected yet, so rows show as "Not matched yet".
-- **Decisions** are saved in the `decisions` table with the ones they replaced, so Undo can
-  restore them. The pipeline doesn't act on them yet, so verdicts don't change.
-  A decision has to answer what the row asks: Same, Different or Not sure for a match, a
-  price or Not sure for a price. It can be changed while the row is waiting for review.
-  After that it can only be undone.
-- **Scans** are shown from `data/scans/<original_file>` when the file exists.
+- **Real or made up**: product names and shop prices are real. Costs, shipping,
+  tax, fees and sales estimates are made up.
+- **[Decisions](#review-decisions)** are used within seconds. Until then the page reads
+  fresh results every two seconds.
+- **Originals**: a scan or sample is found through a product or a source's newest file, never
+  by a key from the browser, and only that source's own originals can be read.
 - **Accuracy** reads `data/reports/accuracy.json`. A part that is missing shows "Not measured yet":
 
 ```json
@@ -119,6 +122,31 @@ fully-community line: 2026.x images require an auth token.
 `part` is the folder of products that was measured: `practice` or `final_test`. Other
 fields are ignored. If one part of the file is broken, the page says so and still shows
 the other.
+
+## Review decisions
+
+A row asks one question at a time: is the price right, then is it the same product. The
+answer has to fit the question. It can be changed while the row is waiting for review, and
+after that it can only be undone.
+
+| Answer | Effect |
+|---|---|
+| Same | Scored against the suggested shop product |
+| Different | No match |
+| A price, in GBP | Replaces the supplier's cost. Matching then carries on, so the row can come back with the second question |
+| Not sure | Keeps waiting |
+
+- **Sent again:** an answer is kept when the supplier sends the same list again. If the
+  suggested shop product has changed since Same or Different, or the supplier's price has
+  changed since a corrected price, the row is asked again.
+- **Saved as:** one item per product in the `decisions` table, with `question` (`match` or
+  `price`), `decision`, `price_gbp` for a price, `about` and `decided_at`. `about` is the
+  suggested shop product's ID, or the supplier's price and currency. `previous` holds the
+  answers it replaced, oldest first, and Undo restores the last one.
+- **How it is used:** a stream on the table starts the profitability Lambda. An item it can't
+  use fails, is tried twice more, then goes to the dead-letter queue. The result stays as it was.
+- **Two events at once:** the Lambda reads the latest product and decision for every event. It
+  stores a result only if no other event has stored one since, otherwise it starts again.
 
 ## Data
 
@@ -145,8 +173,7 @@ same files. The dataset has no barcodes, so the offers have none.
 | `api` | Bluewave-Global | USD |
 | `file_drop` | Lindenhof-Handel | EUR |
 
-Today the pipeline runs every supplier except `email_scan`, whose scans it can't read
-yet. 30 products are sold by two to six
+30 products are sold by two to six
 suppliers at different prices, and the Nikon SB600 flash is sold by all six.
 
 | File under `data/` | Contents |
@@ -155,7 +182,7 @@ suppliers at different prices, and the Nikon SB600 flash is sold by all six.
 | `shop_catalogue.csv` | The shop's products, from Buy.csv: `shop_id`, `name`, `brand`, `description`, `price`, `currency`. Price and currency are blank when the dataset has no price |
 | `practice/` | `offers.csv`, `shop_catalogue.csv` and `answers.csv` for 60% of products |
 | `final_test/` | The same three files for the other 40% |
-| `feeds/` | What the supplier API and Keepa mocks read |
+| `feeds/` | What the supplier API and Keepa mocks read. Keepa knows every shop product that has a price |
 
 A product, its shop matches and all its offers are in one part only. `answers.csv`
 has `supplier`, `item_number`, `product_id` (the same for every supplier's offer of
@@ -188,8 +215,9 @@ rejects a bad row with a reason while the other rows go through.
 
 Only `brand` may be blank. If a file has the same supplier and item number twice, the
 first row is kept and the repeat is rejected with a reason. A product's ID is `supplier#item_number`, so two suppliers
-can use the same item number. Without barcodes, market prices and scores are looked up
-by that ID.
+can use the same item number. Results are stored under that ID. Demand, fees and
+restrictions are looked up by shop product instead, so every offer for one shop product
+gets the same ones.
 
 ## Website, API and file drop
 
@@ -203,7 +231,7 @@ them with the email supplier, or run one at a time:
 | `make run-source-file-drop` | `data/drop/lindenhof_offers.csv`, separated by semicolons, with prices like `1.234,50` | One made-up product, `LDH-9999`, is sent twice. It counts once and the repeat is rejected |
 
 Each supplier's own file is kept in S3 as it arrived, under `originals/<source>/<date>/`.
-Only `api/`, `email/`, `email_pdf/`, `file_drop/` and `scrape/` start the ingest Lambda, so storing an
+Only `api/`, `email/`, `email_pdf/`, `email_scan/`, `file_drop/` and `scrape/` start the ingest Lambda, so storing an
 original doesn't. The originals are uploaded first and the shared CSV last.
 
 The poller tries each page up to three times when the API is down, slow, rate limited or
@@ -217,8 +245,8 @@ mean two different numbers. To try your own file, run
 
 ## Supplier emails
 
-`make run-source-email` sends four made-up emails to a local test inbox, then reads
-every email there that it hasn't handled yet. The inbox is
+`make run-source-email` sends five made-up emails to a local test inbox, leaving out any it
+already has, then reads every email there that it hasn't handled yet. The inbox is
 [Mailpit](https://mailpit.axllent.org), which `make up` starts: see the emails at
 <http://localhost:8025>. It only listens on this computer and doesn't pass any email on.
 
@@ -226,6 +254,7 @@ every email there that it hasn't handled yet. The inbox is
 |---|---|
 | "Excel price list" from Harbour Trading | An `.xlsx` with a title above the headings and prices as text, such as `£1,234.50`. Lands as source `email` |
 | "PDF price list" from Castle Supplies | A PDF with one table over several pages and the headings repeated. Lands as source `email_pdf` |
+| "Scanned price list" from Oldbridge Stores | A crooked, faint scan. Lands as source `email_scan`, read by the best [scan reader](#scanned-price-lists) on this computer |
 | "Corrected price list" from Harbour Trading | The attachment is cut in half on purpose, so it is skipped |
 | "Visit our stand" from a trade fair | Not from a supplier, so it is skipped |
 
@@ -235,17 +264,20 @@ every email there that it hasn't handled yet. The inbox is
   attachment is only kept inside its email.
 - **Same email twice:** an email is recognised by its Message-ID. One with a record is never
   read again. Sending the demo again only makes new emails if the offers have changed.
+- **No scan reader:** the scan is recorded as waiting in `<id>.waiting.json`, and the other
+  emails carry on. Install a reader and run `make run-source-email` again to read it.
 - **If it stops half-way:** nothing is uploaded if the inbox can't be read. If S3 fails,
   run it again. An email with no record is read and uploaded again, which updates the same
   products instead of adding more.
 - **Rows:** a row with a missing or unreadable price still goes to ingest, which rejects it
-  with a reason. Runs of spaces in a PDF's product names become one space.
+  with a reason. A scanned row with an unreadable value does too. Runs of spaces in a PDF's
+  product names become one space.
 - **Newest wins:** if several new emails list the same item, the newest email's row is kept and
   the others are rejected as repeats.
 - **Formats:** only known suppliers' addresses are read, from `SUPPLIERS` in
   `sources/email_ingest/parse_inbox.py`. A list needs the headings Item no., Description,
   Brand, Unit price, Weight kg and Minimum order, and a PDF table needs visible lines. A PDF
-  with a page that is only an image is recorded as a scan waiting for a reader, and skipped.
+  with no text is read as a scan. One that mixes text and scanned pages is skipped.
 
 Mailpit is pinned to v1.35.1, with its check for new versions turned off. It keeps emails
 until its container is removed or restarted.
@@ -253,8 +285,23 @@ until its container is removed or restarted.
 ## Matching
 
 `pipeline_shared/matching.py` finds a supplier's product in the shop's catalogue by
-brand, model number and title. It uses fixed rules and the standard library only.
-Prepare the catalogue once, then reuse it:
+brand, model number and title. It uses fixed rules and the standard library only. The
+profitability Lambda runs it on every product, then applies any
+[decision](#review-decisions).
+
+| Result | Verdict |
+|---|---|
+| `matched` | BUY, WATCH or SKIP at the shop's price, or NO_DATA when the shop has no price |
+| `needs_review`, or a price to check | None, and no alert, until a person answers |
+| `no_match` | None |
+
+`make deploy` stores the catalogue in S3 as `catalogue/shop_catalogue.csv`. Each Lambda
+container loads it once, and checks before every batch whether the stored file has changed,
+so a new upload is used from the next batch. Products already scored keep their result until
+their list arrives again or someone decides on them. If the file is missing or empty, the
+batch is retried and then goes to the dead-letter queue, and no product is called unmatched.
+
+To use the rules directly:
 
 ```python
 catalogue = Catalogue(shop_rows)
@@ -323,5 +370,9 @@ The model needs an Apple silicon Mac. After the download, no network is used.
 - **Saved answers:** the model's answers are kept in `data/scans/answers/`, by image. With
   no saved answer and no model, Tesseract reads the page and a message says so.
 
+In the pipeline, `make run-source-email` prints which reader read each scan. The model is
+used when it is installed and downloaded, then Tesseract. Page problems, such as a missing row,
+are listed under `skipped` in the [email's record](#supplier-emails).
+
 `read_scan(pdf_path)` in `sources/scan_reader/read_scan.py` returns the rows and the
-problems.
+problems, or raises `NoReaderError` when there is no reader.
