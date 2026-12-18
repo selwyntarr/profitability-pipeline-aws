@@ -1,9 +1,29 @@
 SHELL := /bin/bash
 VENV := .venv/bin
 export AWS_DEFAULT_REGION ?= eu-west-2
+export AWS_ACCESS_KEY_ID := test
+export AWS_SECRET_ACCESS_KEY := test
+export DISABLE_DEPRECATION_NOTICE := 1
 
-.PHONY: up down deploy seed run-sources run-source-api run-source-scrape run-source-email \
+.PHONY: setup setup-vision up down deploy seed run-sources run-source-api run-source-scrape run-source-email \
         demo stats evaluate-matching test lint redrive dashboard folio clean
+
+setup:         ## Download and install everything the demo needs, so that it then works offline
+	[ -d .venv ] || python3 -m venv .venv
+	$(VENV)/pip install -q -r requirements-dev.txt
+	cd dashboard/web && npm ci
+	[ -f .env ] || cp .env.example .env
+	docker pull python:3.13-slim
+	docker pull localstack/localstack:4.9
+	docker pull public.ecr.aws/lambda/python:3.12
+	docker compose pull --ignore-buildable
+	docker compose build
+	$(MAKE) infra/.terraform/providers seed
+	@echo "Setup is done. Start the demo with: make demo"
+
+setup-vision:  ## Optional: download the vision model that reads scans (Apple silicon, about 700 MB)
+	$(VENV)/pip install -q -r sources/scan_reader/requirements.txt
+	$(VENV)/hf download mlx-community/PaddleOCR-VL-1.6-4bit
 
 up:            ## Start LocalStack + mock services
 	docker compose up -d --build
@@ -13,9 +33,13 @@ up:            ## Start LocalStack + mock services
 down:          ## Stop everything
 	docker compose down -v
 
-deploy:        ## Package the Lambdas, apply Terraform to LocalStack, then upload the shop's catalogue
+infra/.terraform/providers: infra/main.tf
+	terraform -chdir=infra init -input=false
+	@touch $@
+
+deploy: infra/.terraform/providers  ## Package the Lambdas, apply Terraform to LocalStack, then upload the shop's catalogue
 	bash scripts/package_lambdas.sh
-	cd infra && ../$(VENV)/tflocal init -input=false >/dev/null && ../$(VENV)/tflocal apply -auto-approve
+	cd infra && ../$(VENV)/tflocal apply -auto-approve
 	$(VENV)/awslocal s3 cp data/shop_catalogue.csv s3://raw-supplier-data/catalogue/shop_catalogue.csv
 
 seed:          ## Prepare datasets and mock seeds
@@ -36,8 +60,8 @@ run-source-email:  ## Send supplier emails to the test inbox, read them -> CSV -
 
 .PHONY: run-source-file-drop
 run-source-file-drop: ## Drop the supplier's file, read it -> CSV -> S3
-	$(VENV)/python sources/file_drop/make_drop.py
-	$(VENV)/python sources/file_drop/read_drop.py
+	$(if $(FILE),,$(VENV)/python sources/file_drop/make_drop.py)
+	$(VENV)/python sources/file_drop/read_drop.py $(if $(FILE),"$(FILE)")
 
 run-sources: run-source-api run-source-scrape run-source-email run-source-file-drop  ## Fire every source
 

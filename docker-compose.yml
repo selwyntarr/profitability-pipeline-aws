@@ -1,7 +1,6 @@
 services:
   localstack:
-# Pinned: 4.x is the last fully-community line; 2026.x images require an auth token.
-    image: localstack/localstack:4.9
+    build: ./infra/localstack
     container_name: profit-localstack
     ports:
       - "4566:4566"
@@ -9,6 +8,8 @@ services:
       - SERVICES=s3,lambda,dynamodb,dynamodbstreams,events,sqs,sns,logs,iam,sts,cloudwatch
       - LAMBDA_DOCKER_NETWORK=profit-net
       - DEBUG=${LOCALSTACK_DEBUG:-0}
+      - DISABLE_EVENTS=1
+      - SKIP_SSL_CERT_DOWNLOAD=1
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock"
     healthcheck:
