@@ -440,32 +440,66 @@ def source_detail(source: str):
             "rejected": len(rejects) + missing, "unexplained": missing}
 
 
-def _rate(name: str, counts: dict) -> dict:
-    return {"name": name, "correct": int(counts["correct"]), "total": int(counts["total"])}
+def _rate(name: str, correct: int, total: int) -> dict:
+    if type(correct) is not int or type(total) is not int or not 0 <= correct <= total:
+        raise ValueError(f"{name}: {correct!r} of {total!r}")
+    return {"name": name, "correct": correct, "total": total}
 
 
-def _reader(name: str, result: dict) -> dict:
-    if "error" in result:
-        return {"name": name, "error": str(result["error"]), "fields": [], "seconds_per_page": None}
-    return {"name": name, "error": None, "seconds_per_page": float(result["seconds_per_page"]),
-            "fields": [_rate(field, counts) for field, counts in result["fields"].items()]}
+def _matching_accuracy(m: dict) -> dict:
+    if not isinstance(m["part"], str):
+        raise ValueError(f"part: {m['part']!r}")
+    return {
+        "part": m["part"],
+        "products": m["products"],
+        "rates": [
+            _rate("automatic_matches_right", m["automatic_matches_right"], m["automatic_matches"]),
+            _rate("matches_found", m["matches_found"], m["products_with_a_match"]),
+            _rate("sent_to_a_person", m["sent_to_a_person"], m["products"]),
+        ],
+    }
+
+
+def _scan_accuracy(scans: dict) -> list[dict]:
+    readers = []
+    for name, result in scans.items():
+        reader = {"name": name, "error": None, "fields": [], "seconds_per_page": None}
+        if "error" in result:
+            reader["error"] = str(result["error"])
+        else:
+            seconds = float(result["seconds_per_page"])
+            if not 0 <= seconds < float("inf"):
+                raise ValueError(f"seconds_per_page: {seconds!r}")
+            reader["seconds_per_page"] = seconds
+            reader["fields"] = [_rate(field, n["correct"], n["total"])
+                                for field, n in result["fields"].items()]
+        readers.append(reader)
+    return readers
 
 
 @app.get("/api/accuracy", dependencies=[Depends(require_auth)])
 def accuracy():
-    """Read the accuracy report; a part that hasn't been measured is null."""
+    """Read the accuracy report. An unmeasured part is null, and an unreadable one is in problems."""
+    parts = {"matching": _matching_accuracy, "scans": _scan_accuracy}
+    body = {**dict.fromkeys(parts), "problems": {}}
     try:
         with open(ACCURACY_FILE, encoding="utf-8") as f:
             report = json.load(f)
+        if not isinstance(report, dict):
+            raise ValueError("not an object")
     except FileNotFoundError:
-        report = {}
-    except ValueError:
-        raise HTTPException(500, "data/reports/accuracy.json can't be read.") from None
-    try:
-        matching, scans = report.get("matching"), report.get("scans")
-        return {
-            "matching": [_rate(k, v) for k, v in matching.items()] if matching else None,
-            "scans": [_reader(k, v) for k, v in scans.items()] if scans else None,
-        }
-    except (AttributeError, KeyError, TypeError, ValueError):
-        raise HTTPException(500, "data/reports/accuracy.json isn't in the expected format.") from None
+        return body
+    except (OSError, ValueError) as exc:
+        print(f"accuracy report error: {exc!r}")
+        body["problems"] = dict.fromkeys(parts, "data/reports/accuracy.json can't be read.")
+        return body
+    for name, read in parts.items():
+        if report.get(name) is None:
+            continue
+        try:
+            body[name] = read(report[name])
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            print(f"accuracy report error in {name}: {exc!r}")
+            body["problems"][name] = (
+                f'The "{name}" part of data/reports/accuracy.json isn\'t in the expected format.')
+    return body

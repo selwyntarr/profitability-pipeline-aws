@@ -96,15 +96,20 @@ fully-community line: 2026.x images require an auth token.
 ```json
 {
   "matching": {
-    "automatic_right": {"correct": 0, "total": 0},
-    "matches_found": {"correct": 0, "total": 0},
-    "needed_review": {"correct": 0, "total": 0}
+    "part": "practice", "products": 0,
+    "automatic_matches_right": 0, "automatic_matches": 0,
+    "matches_found": 0, "products_with_a_match": 0,
+    "sent_to_a_person": 0
   },
   "scans": {
     "<reader>": {"fields": {"price": {"correct": 0, "total": 0}}, "seconds_per_page": 0}
   }
 }
 ```
+
+`part` is the folder of products that was measured: `practice` or `final_test`. Other
+fields are ignored. If one part of the file is broken, the page says so and still shows
+the other.
 
 ## Data
 

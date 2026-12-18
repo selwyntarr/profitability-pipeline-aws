@@ -306,30 +306,80 @@ def test_sources_count_accepted_rejected_and_failed(client):
         ("Email, spreadsheet", 9, 3), ("Email, scanned PDF", 1, 0)]
 
 
-def test_accuracy_without_a_file_is_not_measured(client):
-    assert client.get("/api/accuracy").json() == {"matching": None, "scans": None}
+MATCHING = {
+    "part": "practice", "products": 20, "automatic_matches": 10, "automatic_matches_right": 9,
+    "automatic_matches_right_pct": 90.0, "products_with_a_match": 15, "matches_found": 9,
+    "sent_to_a_person": 4, "hidden_match_wrongly_matched": 1,
+}
+SCANS = {
+    "reader_a": {"correct": 3, "total": 4, "seconds_per_page": 1.5,
+                 "fields": {"price": {"correct": 3, "total": 4}}},
+    "reader_b": {"error": "not installed"},
+}
 
 
-def test_accuracy_shows_the_part_that_was_measured(client):
+def accuracy(client, text):
     with open(main.ACCURACY_FILE, "w") as f:
-        json.dump({"scans": {
-            "reader_a": {"correct": 3, "total": 4, "seconds_per_page": 1.5,
-                         "fields": {"price": {"correct": 3, "total": 4}}},
-            "reader_b": {"error": "not installed"}}}, f)
-    body = client.get("/api/accuracy").json()
-    assert body["matching"] is None
+        f.write(text if isinstance(text, str) else json.dumps(text))
+    response = client.get("/api/accuracy")
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_accuracy_without_a_file_is_not_measured(client):
+    assert client.get("/api/accuracy").json() == {"matching": None, "scans": None, "problems": {}}
+
+
+def test_accuracy_shows_only_the_part_that_was_measured(client):
+    body = accuracy(client, {"scans": SCANS})
+    assert (body["matching"], body["problems"]) == (None, {})
     assert body["scans"][0] == {"name": "reader_a", "error": None, "seconds_per_page": 1.5,
                                 "fields": [{"name": "price", "correct": 3, "total": 4}]}
     assert body["scans"][1]["error"] == "not installed"
 
 
-@pytest.mark.parametrize("text", ["{", "[]", '{"scans": {"a": 1}}', '{"matching": {"a": {"total": 1}}}'])
-def test_a_broken_accuracy_file_says_so(client, text):
-    with open(main.ACCURACY_FILE, "w") as f:
-        f.write(text)
-    response = client.get("/api/accuracy")
-    assert response.status_code == 500
-    assert "accuracy.json" in response.json()["detail"]
+def test_matching_accuracy_shows_three_rates_and_the_part(client):
+    body = accuracy(client, {"matching": MATCHING})
+    assert body["matching"] == {"part": "practice", "products": 20, "rates": [
+        {"name": "automatic_matches_right", "correct": 9, "total": 10},
+        {"name": "matches_found", "correct": 9, "total": 15},
+        {"name": "sent_to_a_person", "correct": 4, "total": 20},
+    ]}
+    assert body["scans"] is None
+
+
+def test_matching_accuracy_of_no_products(client):
+    body = accuracy(client, {"matching": {k: v if k == "part" else 0 for k, v in MATCHING.items()}})
+    assert [r["total"] for r in body["matching"]["rates"]] == [0, 0, 0]
+
+
+@pytest.mark.parametrize("broken", [
+    [], {}, "x", {**MATCHING, "part": None}, {**MATCHING, "products": "20"},
+    {**MATCHING, "matches_found": 16}, {**MATCHING, "products": float("inf")},
+])
+def test_broken_matching_does_not_hide_the_scans(client, broken):
+    body = accuracy(client, {"matching": broken, "scans": SCANS})
+    assert body["matching"] is None
+    assert [r["name"] for r in body["scans"]] == ["reader_a", "reader_b"]
+    assert list(body["problems"]) == ["matching"]
+    assert "accuracy.json" in body["problems"]["matching"]
+
+
+@pytest.mark.parametrize("broken", [
+    [], {"a": 1}, {"a": {"fields": {}}}, {"a": {"fields": {}, "seconds_per_page": float("nan")}},
+    {"a": {"fields": {"price": {"total": 1}}, "seconds_per_page": 1}},
+])
+def test_broken_scans_do_not_hide_the_matching(client, broken):
+    body = accuracy(client, {"matching": MATCHING, "scans": broken})
+    assert body["matching"]["products"] == 20
+    assert (body["scans"], list(body["problems"])) == (None, ["scans"])
+
+
+@pytest.mark.parametrize("text", ["", "{", "[]"])
+def test_an_unreadable_accuracy_file_says_so(client, text):
+    body = accuracy(client, text)
+    assert (body["matching"], body["scans"]) == (None, None)
+    assert set(body["problems"]) == {"matching", "scans"}
 
 
 def test_unreachable_tables_are_reported_not_hidden(client, monkeypatch):

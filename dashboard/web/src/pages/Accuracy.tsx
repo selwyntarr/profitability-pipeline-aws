@@ -1,26 +1,46 @@
-import { num, pct, useApi, type PageProps } from '../api'
+import { num, plural, useApi, type PageProps } from '../api'
 import Status from '../components/Status'
 
 interface Rate { name: string; correct: number; total: number }
+interface Matching { part: string; products: number; rates: Rate[] }
 interface Reader { name: string; error: string | null; seconds_per_page: number | null; fields: Rate[] }
+interface AccuracyData {
+  matching: Matching | null
+  scans: Reader[] | null
+  problems: { matching?: string; scans?: string }
+}
 
 const MEANINGS: Record<string, string> = {
-  automatic_right: 'of automatic matches were right',
+  automatic_matches_right: 'of automatic matches were right',
   matches_found: 'of real matches were found',
-  needed_review: 'needed a person',
+  sent_to_a_person: 'of products were sent to a person',
 }
 const LABELS: Record<string, string> = {
   item_number: 'Item number', name: 'Description', price: 'Unit price',
-  order_size: 'Pack size', pack_price: 'Pack price', tesseract: 'Plain OCR (Tesseract)',
+  order_size: 'Pack size', pack_price: 'Pack price', weight_kg: 'Weight', tesseract: 'Plain OCR (Tesseract)',
 }
 
 const label = (key: string) => LABELS[key] ?? key.replaceAll('_', ' ')
-const share = (r: Rate) => (r.total ? pct(r.correct / r.total) : '–')
+const share = (r: Rate) => (r.total ? `${Number(((r.correct / r.total) * 100).toFixed(1))}%` : 'None')
+
+const measuredOn = ({ part, products }: Matching) => {
+  if (part === 'practice') {
+    return `Measured on ${plural(products, 'practice product')}, the ones the rules were tuned on. This is not the final test.`
+  }
+  if (part === 'final_test') {
+    return `Final test: measured on ${plural(products, 'product')} that the rules were never tuned on.`
+  }
+  return `Measured on ${plural(products, 'product')} from “${part}”.`
+}
+
+function Missing({ problem }: { problem?: string }) {
+  return problem ? <p className="problem" role="alert">{problem}</p> : <p className="unmeasured">Not measured yet</p>
+}
 
 export default function Accuracy({ version, refresh }: PageProps) {
-  const { data, error } = useApi<{ matching: Rate[] | null; scans: Reader[] | null }>('/api/accuracy', version)
+  const { data, error } = useApi<AccuracyData>('/api/accuracy', version)
   if (!data) return <Status error={error} refresh={refresh} />
-  const { matching, scans } = data
+  const { matching, scans, problems } = data
   const fields = [...new Set(scans?.flatMap((s) => s.fields.map((f) => f.name)))]
   return (
     <>
@@ -30,15 +50,18 @@ export default function Accuracy({ version, refresh }: PageProps) {
       <section>
         <h2>Matching</h2>
         {matching ? (
-          <div className="figs">
-            {matching.map((r) => (
-              <p key={r.name}>
-                <b>{share(r)}</b>{MEANINGS[r.name] ?? label(r.name)}
-                <small>{num(r.correct)} of {num(r.total)}</small>
-              </p>
-            ))}
-          </div>
-        ) : <p className="unmeasured">Not measured yet</p>}
+          <>
+            <p>{measuredOn(matching)}</p>
+            <div className="figs">
+              {matching.rates.map((r) => (
+                <p key={r.name}>
+                  <b>{share(r)}</b>{MEANINGS[r.name]}
+                  <small>{num(r.correct)} of {num(r.total)}</small>
+                </p>
+              ))}
+            </div>
+          </>
+        ) : <Missing problem={problems.matching} />}
       </section>
       <section>
         <h2>Reading scans</h2>
@@ -70,7 +93,7 @@ export default function Accuracy({ version, refresh }: PageProps) {
             </div>
             {scans.map((s) => s.error && <p key={s.name}>{label(s.name)} wasn’t measured. {s.error}</p>)}
           </>
-        ) : <p className="unmeasured">Not measured yet</p>}
+        ) : <Missing problem={problems.scans} />}
       </section>
     </>
   )
