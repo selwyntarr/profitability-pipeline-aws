@@ -17,8 +17,8 @@ PARTS = ("practice", "final_test")
 def make_zip():
     ids = [prepare_data.SHOWCASE_ID, *(str(i) for i in range(1, 100))]
     abt = "id,name,description,price\n" + "".join(
-        f'{i},Acme Caf\u00e9 Gadget - G{i},Made up,{"" if n % 3 else "$1,050.00"}\n'.replace(
-            "$1,050.00", '"$1,050.00"') for n, i in enumerate(ids))
+        f'{i},Acme Caf\u00e9 Gadget - G{i},Made up,"{"" if n % 3 else "$1,050.00"}"\n'
+        for n, i in enumerate(ids))
     buy = "id,name,description,manufacturer,price\n" + "".join(
         f'{9000 + int(i)},Gadget G{i},Made up,ACME,{"" if n % 2 else "$80.50"}\n'
         for n, i in enumerate(ids))

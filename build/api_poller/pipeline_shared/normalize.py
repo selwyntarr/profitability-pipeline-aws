@@ -18,7 +18,7 @@ COLUMNS = [
 
 
 def _text(row: dict, column: str) -> str:
-    value = (row[column] or "").strip()
+    value = row[column].strip()
     if not value:
         raise ValueError(f"missing {column}")
     return value
