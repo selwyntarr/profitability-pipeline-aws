@@ -159,12 +159,14 @@ The result has `outcome`, `match_reason` and `shop_product` (`id`, `name` and
 | `outcome` | When |
 |---|---|
 | `matched` | The brand and full model number are the same, or neither has a model number and the brand and title words are the same |
-| `needs_review` | Something is uncertain: similar model numbers, a different colour, capacity or pack size, a different brand, or only a similar title. `shop_product` is the best candidate |
+| `needs_review` | Something is uncertain: similar model numbers, a different colour, capacity or pack size, a different brand, only one side being an accessory, refurbished, used or open box, or only a similar title. `shop_product` is the best candidate |
 | `no_match` | Nothing similar is in the catalogue. `shop_product` is null |
 
 `make evaluate-matching` scores the rules on `data/practice/` and saves the result
 under `matching` in `data/reports/accuracy.json`. Use `FOLDER=` for another folder
 with the same three files. Each supplier's offer counts as one product.
+The practice score shows how the rules do on products they were built with. It is not
+the final test score.
 
 ## Layout
 

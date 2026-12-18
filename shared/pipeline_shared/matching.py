@@ -29,6 +29,16 @@ _NOT_A_MODEL = re.compile(
     r"|(?:480|576|720|1080)[ip]|80211[a-z]*|(?:19|20)\d\d"
     r"|(?:cat|core|ddr|gen|mark|mk|mp|mpeg|ps|series|type|usb|v|ver|version|vol)\d{1,2}")
 _RATIO = re.compile(r"\d[.:/]\d|^f/", re.I)
+_ACCESSORY = re.compile(
+    r"\b(adapter|adaptor|bag|battery|batterie|bracket|bulb|cable|cap|case|charger|cord|cover|cradle|diffuser|dock"
+    r"|filter|grip|holder|holster|hood|lamp|mount|pouch|protector|remote|replacement|skin|sleeve|stand|strap|stylus"
+    r"|tripod)(?:es|s)?\b")
+_CONDITIONS = {
+    "refurbished": re.compile(
+        r"\b(?:refurb(?:ished)?|renewed|recertified|reconditioned|remanufactured)\b"),
+    "used": re.compile(r"\b(?:used|pre[\s-]?owned|second[\s-]?hand)\b"),
+    "open box": re.compile(r"\bopen(?:ed)?[\s-]?box\b"),
+}
 _OTHER_PRODUCT = re.compile(r"\b(?:for|fits|replaces|compatible|works|requires|with)\b", re.I)
 
 
@@ -117,6 +127,12 @@ class _Product:
         self.whole, self.split = _models(name)
         if self.model:
             self.whole[_key(self.model)] = self.model
+        before_model = name[:len(name) - len(self.model)]
+        self.made_for = {k for part in _OTHER_PRODUCT.split(before_model)[1:]
+                         for found in _models(part) for k in found}
+        self.accessories = {w.replace("batterie", "battery").replace("adaptor", "adapter")
+                            for w in _ACCESSORY.findall(name.lower())}
+        self.conditions = {c for c, words in _CONDITIONS.items() if words.search(name.lower())}
         self.described = {k: v for found in _models(description) for k, v in found.items()}
         texts = (name.lower(), description.lower())
         self.colours = self._first(texts, lambda t: {_COLOURS[w] for w in _words(t) if w in _COLOURS})
@@ -129,6 +145,12 @@ class _Product:
         return next(filter(None, map(find, texts)), set())
 
     def difference(self, other: "_Product") -> str:
+        if bool(self.accessories) != bool(other.accessories):
+            return f"only one looks like an accessory ({', '.join(sorted(self.accessories | other.accessories))})"
+        if self.accessories and not self.accessories & other.accessories:
+            return "they look like different accessories"
+        if self.conditions != other.conditions:
+            return f"only one is {sorted(self.conditions ^ other.conditions)[0]}"
         if self.colours and other.colours and self.colours != other.colours:
             return "the colour is different"
         if self.capacities and other.capacities and not self.capacities & other.capacities:
@@ -177,6 +199,8 @@ class Catalogue:
                 return 2, f"{reason}, but the supplier's name has other model numbers"
             if others:
                 return 2, f"{reason}, but the shop also lists {item.whole[others[0]]}"
+            if (model in offer.made_for) != (model in item.made_for):
+                return 2, f"{reason}, but only one says it is made for that model"
             if model.isalpha():
                 return 2, f"Same ending, {offer.whole[model]}, but it may not be a model number"
             difference = offer.difference(item)

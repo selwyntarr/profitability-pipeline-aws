@@ -94,6 +94,36 @@ def test_a_weak_shared_code_is_not_matched(offer, listed, brand):
     assert match(offer, shop("1", listed, brand))["outcome"] != "matched"
 
 
+@pytest.mark.parametrize("offer, reason", [
+    ("Acme Soft Case - XB600", "accessory (case)"),
+    ("Acme Spare Batteries - XB600", "accessory (battery)"),
+    ("Acme Flash XB600 Lens Cap", "accessory (cap)"),
+    ("Acme Battery Pack For XB-600 - XB600", "made for that model"),
+    ("Acme Wrist Band For XB-600 - XB600", "made for that model"),
+    ("Acme Flash XB600 Refurbished", "only one is refurbished"),
+    ("Acme Renewed Flash - XB600", "only one is refurbished"),
+    ("Acme Used Flash - XB600", "only one is used"),
+    ("Acme Pre-Owned Flash - XB600", "only one is used"),
+    ("Acme Flash (Open Box) - XB600", "only one is open box")])
+def test_an_accessory_or_another_condition_needs_review(offer, reason):
+    listed = "Acme Speedlight XB-600 AF Flash Light"
+    result = match(offer, shop("1", listed))
+    assert result["outcome"] == "needs_review"
+    assert result["match_reason"].startswith("Same model number: XB600, but")
+    assert reason in result["match_reason"]
+    assert match(listed, shop("1", offer))["outcome"] != "matched"
+
+
+@pytest.mark.parametrize("offer, listed", [
+    ("Acme AF Speedlight Accessory - XB600", "Acme Speedlight XB-600 AF Flash Light"),
+    ("Acme Soft Case - CS10", "Acme CS10 Carrying Case for XB600"),
+    ("Acme Camera Batteries - BT200", "Acme BT-200 Battery"),
+    ("Acme Band For XB-600 - XB600", "Acme Wrist Band for XB600 - XB600"),
+    ("Acme Refurbished Flash - XB600", "Acme XB600 Flash, Renewed")])
+def test_the_same_kind_of_product_is_still_matched(offer, listed):
+    assert match(offer, shop("1", listed))["outcome"] == "matched"
+
+
 @pytest.mark.parametrize("brand", ["", None, "   "])
 def test_a_blank_brand_is_read_from_the_name(brand):
     assert match("Acme Flash - XB600", shop("1", "Acme XB600"), brand=brand)["outcome"] == "matched"
