@@ -408,6 +408,14 @@ def test_threads_sharing_the_real_client_never_mix_up_products(monkeypatch):
         key: float(n) for n, key in enumerate(ids, 1)}
 
 
+def test_only_the_products_stream_skips_deletions():
+    config = (ROOT / "infra" / "lambdas.tf").read_text()
+    mappings = dict(re.findall(r'"aws_lambda_event_source_mapping" "(\w+)" \{(.*?)\n\}', config, re.S))
+    patterns = re.findall(r"pattern += (.*)", mappings["products_stream"])
+    assert patterns == ['jsonencode({ eventName = ["INSERT", "MODIFY"] })']
+    assert "filter" not in mappings["decisions_stream"], "undoing a first decision deletes it, and must rescore"
+
+
 def test_both_streams_retry_and_then_use_the_dead_letter_queue():
     config = (ROOT / "infra" / "lambdas.tf").read_text()
     mappings = re.findall(r'"aws_lambda_event_source_mapping" "(\w+)" \{(.*?)\n\}', config, re.S)
