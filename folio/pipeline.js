@@ -74,7 +74,7 @@
       },
     },
     market: {
-      x: 888, y: 8, title: 'Sales and fees', kind: 'Keepa, Amazon copies', style: 'out',
+      x: 888, y: 8, title: 'Sales and fees', kind: 'stand-in services', style: 'out',
       about: 'Local stand-ins for two services: Keepa for sales, and Amazon’s Seller API for fees and restricted products. The sales and fee figures are made up, and the requests are simpler than the real ones.',
       facts: {
         Code: '<code>mocks/keepa/</code>, <code>mocks/spapi/</code>',
@@ -98,7 +98,7 @@
     },
     dash: {
       x: 1110, y: 262, title: 'Dashboard', kind: 'FastAPI and React', style: 'out',
-      about: 'Where a person sees the results and answers questions about uncertain matches.',
+      about: 'Where a person sees the results and answers questions about uncertain matches and prices.',
       facts: {
         'Runs with': '<code>make dashboard</code>',
         Code: '<code>dashboard/</code>',
@@ -145,7 +145,7 @@
       name: 'Arrive', parts: ['readers', 's3'],
       arrows: ['readers-s3'],
       title: 'The supplier’s website lists the Samsung at £27.31',
-      about: 'The reader saves the web page as it was, then writes the product as one row in the same format every supplier ends up in.',
+      about: 'The reader saves the web page as it was, then writes the product as one row in the same format every supplier ends up in. The product and its shop price are real. The supplier and its cost are made up.',
       caption: 'Part of its row in the shared CSV',
       example: [
         'supplier       Northgate-Web',

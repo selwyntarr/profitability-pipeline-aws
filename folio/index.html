@@ -79,7 +79,7 @@
   </main>
   <main id="pipeline-page" class="paper board pipe" hidden>
     <h1 id="pipeline-title" tabindex="-1">How the pipeline works</h1>
-    <p class="lead">Each part starts when the one before it saves something. Follow one real product through it, or click any part.</p>
+    <p class="lead">Most parts start when the one before them saves something. Follow one real product through the pipeline, or click any part.</p>
     <ol id="pipeline-steps" class="steps" aria-label="Follow one product"></ol>
     <div class="map"><svg id="pipeline-map" viewBox="0 0 1280 328" role="group" aria-label="Diagram of the pipeline's parts and what passes between them"></svg></div>
     <section id="pipeline-detail" class="detail" aria-live="polite"></section>
@@ -119,7 +119,7 @@
         <tr><th>A row is missing its price</th><td>That row is rejected with a reason. The rest of the file carries on.</td></tr>
         <tr><th>The supplier’s API goes down</th><td>Each page is tried up to three times. Nothing is saved until every page has arrived.</td></tr>
         <tr><th>A supplier sends the same list again</th><td>Each product keeps the same ID, so it is updated instead of added twice.</td></tr>
-        <tr><th>It isn’t sure two products are the same</th><td>It asks a person and doesn’t score the product until they answer.</td></tr>
+        <tr><th>It isn’t sure two products are the same</th><td>It asks a person, and the product isn’t scored unless they say it’s the same.</td></tr>
         <tr><th>Two changes to one product arrive together</th><td>A result is only saved if nothing newer was saved first. Otherwise it reads everything again.</td></tr>
         <tr><th>Clean up or scoring keeps failing</th><td>After three tries the event goes to a queue of failed events. <code>make redrive</code> runs it again.</td></tr>
       </tbody>
