@@ -66,7 +66,7 @@ the API on port 8500 and the web server on port 5173. If either port is taken, i
 | Page | Shows |
 |---|---|
 | Overview | Every row flowing from its source to a decision, and the best buys |
-| Products | A read-only grid with views, grouping, sorting, search and hidden columns. Arrow keys move between cells and Enter opens the costs behind a verdict |
+| Products | A read-only grid with views, grouping, sorting, search and hidden columns. Click a name to open the costs behind its verdict. Arrow keys move between cells and Enter opens the costs too |
 | Review | Uncertain matches and hard-to-read prices, for a person to decide |
 | Sources | Part of each supplier's original file beside the same product in the shared format, and which rows were rejected and why |
 | Accuracy | How often matching and scan reading are right |

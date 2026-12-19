@@ -43,7 +43,9 @@ const Row = memo(function Row({ product: p, number, columns, sources, onOpen }: 
       {columns.map((c) => (
         <td key={c.key} tabIndex={number === 1 && c.key === 'name' ? 0 : -1} className={cellClass(c)}
             title={c.key === 'name' || c.key === 'shop' ? String(c.value(p) ?? '') : undefined}>
-          {cell(p, c, sources)}
+          {c.key === 'name'
+            ? <span onClick={() => getSelection()?.isCollapsed && onOpen(p.product_id)}>{p.name}</span>
+            : cell(p, c, sources)}
         </td>
       ))}
     </tr>
@@ -196,7 +198,7 @@ export default function Products({ version, refresh, grid: g, setGrid }: Props) 
           )}
         </span>
         <span className="keys">Arrow keys move, Enter opens</span>
-        <span className="touch">Tap a row number to open it</span>
+        <span className="touch">Tap a name to open it</span>
         <small>{PROVENANCE}</small>
       </div>
       <ProductPanel product={data.items.find((p) => p.product_id === open)} onClose={() => setOpen('')} />
