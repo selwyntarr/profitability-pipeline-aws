@@ -13,11 +13,12 @@ import boto3
 from botocore.exceptions import ClientError
 
 ENDPOINT = os.environ.get("LOCALSTACK_URL", "http://localhost:4566")
+AWS = {"endpoint_url": ENDPOINT, "region_name": os.environ.get("AWS_DEFAULT_REGION", "eu-west-2")}
 QUEUES = {"ingest-dlq": "ingest", "profitability-dlq": "profitability"}
 
-sqs = boto3.client("sqs", endpoint_url=ENDPOINT)
-lam = boto3.client("lambda", endpoint_url=ENDPOINT)
-streams = boto3.client("dynamodbstreams", endpoint_url=ENDPOINT)
+sqs = boto3.client("sqs", **AWS)
+lam = boto3.client("lambda", **AWS)
+streams = boto3.client("dynamodbstreams", **AWS)
 
 
 def stream_records(batch: dict) -> list[dict]:
@@ -37,6 +38,17 @@ def stream_records(batch: dict) -> list[dict]:
                 return records
         iterator = page.get("NextShardIterator") if page["Records"] else None
     raise ValueError("the stream no longer has all of this batch")
+
+
+def left() -> dict[str, int]:
+    """Count the messages in each queue, including those hidden after a failed try."""
+    names = ["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"]
+    counts = {}
+    for queue in QUEUES:
+        url = sqs.get_queue_url(QueueName=queue)["QueueUrl"]
+        attributes = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=names)["Attributes"]
+        counts[queue] = sum(int(attributes[name]) for name in names)
+    return counts
 
 
 def main() -> None:
@@ -71,7 +83,10 @@ def main() -> None:
                 sqs.delete_message(QueueUrl=url, ReceiptHandle=msg["ReceiptHandle"])
                 replayed += 1
                 print(f"{queue}: replayed 1 event -> {function}")
-    print(f"redrive complete: {replayed} events replayed")
+    waiting = {queue: count for queue, count in left().items() if count}
+    print(f"{replayed} events replayed, {sum(waiting.values())} left in the queues")
+    for queue, count in waiting.items():
+        print(f"  {queue}: {count}. A message that failed again is hidden for 30 seconds before it can be replayed")
 
 
 if __name__ == "__main__":

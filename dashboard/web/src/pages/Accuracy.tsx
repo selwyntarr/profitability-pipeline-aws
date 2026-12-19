@@ -11,9 +11,9 @@ interface AccuracyData {
 }
 
 const MEANINGS: Record<string, string> = {
-  automatic_matches_right: 'of automatic matches were right',
-  matches_found: 'of real matches were found',
-  sent_to_a_person: 'of products were sent to a person',
+  automatic_matches_right: 'automatic matches were right',
+  matches_found: 'products with a match were matched automatically',
+  sent_to_a_person: 'products were sent to a person',
 }
 const LABELS: Record<string, string> = {
   item_number: 'Item number', name: 'Description', price: 'Unit price',
@@ -28,7 +28,7 @@ const measuredOn = ({ part, products }: Matching) => {
     return `Measured on ${plural(products, 'practice product')}, the ones the rules were tuned on. This is not the final test.`
   }
   if (part === 'final_test') {
-    return `Final test: measured on ${plural(products, 'product')} that the rules were never tuned on.`
+    return `Final test: measured on ${plural(products, 'product')} that the rules were never tuned on. When in doubt it asks a person, because a wrong match costs more than a question.`
   }
   return `Measured on ${plural(products, 'product')} from “${part}”.`
 }
@@ -55,8 +55,8 @@ export default function Accuracy({ version, refresh }: PageProps) {
             <div className="figs">
               {matching.rates.map((r) => (
                 <p key={r.name}>
-                  <b>{share(r)}</b>{MEANINGS[r.name]}
-                  <small>{num(r.correct)} of {num(r.total)}</small>
+                  <b>{num(r.correct)} of {num(r.total)}</b>{MEANINGS[r.name]}
+                  <small>{share(r)}</small>
                 </p>
               ))}
             </div>

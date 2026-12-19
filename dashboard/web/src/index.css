@@ -164,6 +164,8 @@ pre { overflow-x: auto; margin: 0 0 8px; padding: 14px 16px; border-radius: 6px;
 .sheet th u { margin-left: auto; text-decoration: none; }
 .sheet .num { position: sticky; left: 0; z-index: 2; width: 58px; min-width: 58px; padding: 0; text-align: center; color: var(--soft); background: #fff; }
 .sheet .pin { position: sticky; left: 58px; z-index: 2; background: #fff; width: var(--pin); min-width: var(--pin); max-width: var(--pin); font-weight: 650; border-right: 2px solid #c9ced2; }
+.sheet .pin span { cursor: pointer; }
+.sheet .pin span:hover { text-decoration: underline; text-underline-offset: 3px; }
 .sheet thead .num, .sheet thead .pin { z-index: 4; background: var(--zone); }
 .sheet .shop { max-width: 300px; }
 .sheet.tall td:is(.pin, .shop) { white-space: normal; line-height: 1.35; }

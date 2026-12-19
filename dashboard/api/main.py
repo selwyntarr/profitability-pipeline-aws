@@ -44,7 +44,7 @@ PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "demo123")
 SECRET = os.environ.get("DASHBOARD_SECRET", "change-me-session-secret").encode()
 BUCKET = os.environ.get("RAW_BUCKET", "raw-supplier-data")
 SAMPLE_LINES = 5
-ACCURACY_FILE = os.path.join(ROOT, "data", "reports", "accuracy.json")
+ACCURACY_FILE = os.path.join(ROOT, os.environ.get("ACCURACY_FILE") or "docs/accuracy.json")
 CACHE_TTL_S = 15
 MAX_REJECTS = 200
 
@@ -587,6 +587,7 @@ def _scan_accuracy(scans: dict) -> list[dict]:
 def accuracy():
     """Read the accuracy report. An unmeasured part is null, and an unreadable one is in problems."""
     parts = {"matching": _matching_accuracy, "scans": _scan_accuracy}
+    file = os.path.relpath(ACCURACY_FILE, ROOT)
     body = {**dict.fromkeys(parts), "problems": {}}
     try:
         with open(ACCURACY_FILE, encoding="utf-8") as f:
@@ -597,7 +598,7 @@ def accuracy():
         return body
     except (OSError, ValueError) as exc:
         print(f"accuracy report error: {exc!r}")
-        body["problems"] = dict.fromkeys(parts, "data/reports/accuracy.json can't be read.")
+        body["problems"] = dict.fromkeys(parts, f"{file} can't be read.")
         return body
     for name, read in parts.items():
         if report.get(name) is None:
@@ -607,5 +608,5 @@ def accuracy():
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             print(f"accuracy report error in {name}: {exc!r}")
             body["problems"][name] = (
-                f'The "{name}" part of data/reports/accuracy.json isn\'t in the expected format.')
+                f'The "{name}" part of {file} isn\'t in the expected format.')
     return body

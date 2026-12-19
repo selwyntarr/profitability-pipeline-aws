@@ -85,6 +85,12 @@ resource "aws_lambda_event_source_mapping" "products_stream" {
   maximum_batching_window_in_seconds = 2
   maximum_retry_attempts             = 2
 
+  filter_criteria {
+    filter {
+      pattern = jsonencode({ eventName = ["INSERT", "MODIFY"] })
+    }
+  }
+
   destination_config {
     on_failure {
       destination_arn = aws_sqs_queue.profitability_dlq.arn

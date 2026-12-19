@@ -82,7 +82,7 @@ def is_restricted(ident: str) -> bool:
 
 def supplier_cost_gbp(ident: str, price_gbp: float) -> float:
     """Synthesized FOB cost: a seeded fraction of UK retail (open datasets
-    carry retail prices, not supplier costs — documented in the README)."""
+    carry retail prices, not supplier costs — documented in docs/reference.md)."""
     r = _rng(f"{ident}:cost")
     return round(price_gbp * r.uniform(0.18, 0.45), 2)
 

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from dashboard.api import main
 from pipeline_shared.normalize import COLUMNS
+from test_missing_feeds import ROOT, load
 
 
 class FakeTable:
@@ -558,6 +559,29 @@ def accuracy(client, text):
 
 def test_accuracy_without_a_file_is_not_measured(client):
     assert client.get("/api/accuracy").json() == {"matching": None, "scans": None, "problems": {}}
+
+
+@pytest.mark.parametrize("value, file", [
+    (None, "docs/accuracy.json"), ("", "docs/accuracy.json"),
+    ("data/reports/accuracy.json", "data/reports/accuracy.json")])
+def test_a_local_report_is_only_shown_when_it_is_named(monkeypatch, value, file):
+    monkeypatch.delenv("ACCURACY_FILE", raising=False)
+    if value is not None:
+        monkeypatch.setenv("ACCURACY_FILE", value)
+    assert load("dashboard/api/main").ACCURACY_FILE == str(ROOT / file)
+
+
+def test_the_committed_accuracy_is_the_final_test_and_has_no_product_names(client, monkeypatch):
+    monkeypatch.setattr(main, "ACCURACY_FILE", str(ROOT / "docs/accuracy.json"))
+    body = client.get("/api/accuracy").json()
+    assert body["problems"] == {}
+    assert (body["matching"]["part"], body["matching"]["products"]) == ("final_test", 463)
+    assert [(r["correct"], r["total"]) for r in body["matching"]["rates"]] == [
+        (215, 215), (215, 365), (146, 463)]
+    assert [sum(f["correct"] for f in reader["fields"]) for reader in body["scans"]] == [1021, 1075]
+    report = json.loads((ROOT / "docs/accuracy.json").read_text())
+    assert report["matching"].pop("part") == "final_test"
+    assert all(type(n) in (int, float) for n in report["matching"].values())
 
 
 def test_accuracy_shows_only_the_part_that_was_measured(client):

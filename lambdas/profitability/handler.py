@@ -14,6 +14,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -29,11 +30,12 @@ BUCKET = os.environ.get("RAW_BUCKET", "raw-supplier-data")
 CATALOGUE_KEY = os.environ.get("CATALOGUE_KEY", "catalogue/shop_catalogue.csv")
 TOPIC_ARN = os.environ.get("NEW_BUY_TOPIC_ARN", "")
 ATTEMPTS = 5
+WORKERS = 8
+PRODUCTS = os.environ.get("PRODUCTS_TABLE", "products")
+DECISIONS = os.environ.get("DECISIONS_TABLE", "decisions")
+RESULTS = os.environ.get("RESULTS_TABLE", "profitability")
 
-ddb = boto3.resource("dynamodb")
-products = ddb.Table(os.environ.get("PRODUCTS_TABLE", "products"))
-saved_decisions = ddb.Table(os.environ.get("DECISIONS_TABLE", "decisions"))
-results = ddb.Table(os.environ.get("RESULTS_TABLE", "profitability"))
+ddb = boto3.resource("dynamodb").meta.client
 s3 = boto3.client("s3")
 sns = boto3.client("sns")
 _loaded = {}
@@ -137,14 +139,15 @@ def rescore(product_id: str, catalogue: Catalogue) -> tuple[dict, bool] | None:
     key = {"product_id": product_id}
     for _ in range(ATTEMPTS):
         last, product, decision = (
-            _plain(table.get_item(Key=key, ConsistentRead=True).get("Item"))
-            for table in (results, products, saved_decisions))
+            _plain(ddb.get_item(TableName=table, Key=key, ConsistentRead=True).get("Item"))
+            for table in (RESULTS, PRODUCTS, DECISIONS))
         if not product:
             return None
         seen = last["revision"] if last else 0
         item = {**build_result(product, decision, catalogue), "revision": seen + 1}
         try:
-            results.put_item(
+            ddb.put_item(
+                TableName=RESULTS,
                 Item=_to_ddb(item),
                 ConditionExpression="attribute_not_exists(product_id) OR revision = :seen",
                 ExpressionAttributeValues={":seen": seen})
@@ -163,9 +166,11 @@ def handler(event, context):
         rec["dynamodb"]["Keys"]["product_id"]["S"] for rec in event.get("Records", []))
     catalogue = load_catalogue()
     scored, buys, failed = 0, 0, {}
-    for product_id in changed:
+    with ThreadPoolExecutor(WORKERS) as pool:
+        rescores = {product_id: pool.submit(rescore, product_id, catalogue) for product_id in changed}
+    for product_id, future in rescores.items():
         try:
-            outcome = rescore(product_id, catalogue)
+            outcome = future.result()
             if not outcome:
                 continue
             item, newly_buy = outcome
