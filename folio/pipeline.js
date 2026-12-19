@@ -75,7 +75,7 @@
     },
     market: {
       x: 888, y: 8, title: 'Sales and fees', kind: 'Keepa, Amazon copies', style: 'out',
-      about: 'Local copies of two services: Keepa for sales, and Amazon’s Seller API for fees and restricted products. The figures are made up, but the calls are real.',
+      about: 'Local stand-ins for two services: Keepa for sales, and Amazon’s Seller API for fees and restricted products. The sales and fee figures are made up, and the requests are simpler than the real ones.',
       facts: {
         Code: '<code>mocks/keepa/</code>, <code>mocks/spapi/</code>',
       },
@@ -106,7 +106,7 @@
     },
     decisions: {
       x: 888, y: 262, title: 'Decisions', kind: 'DynamoDB: decisions',
-      about: 'What a person answered: Same, Different or a corrected price. Earlier answers are kept, so it can be undone.',
+      about: 'What a person answered: Same, Different, Not sure or a corrected price. Earlier answers are kept, so it can be undone.',
       facts: {
         'Sets off': 'Match and score, for that one product',
         Code: '<code>infra/dynamodb.tf</code>, <code>shared/pipeline_shared/decisions.py</code>',
@@ -232,7 +232,7 @@
       name: 'Ask a person', parts: ['dash', 'decisions', 'score', 'results'],
       arrows: ['dash-decisions', 'decisions-score', 'score-results', 'results-dash'],
       title: 'When it isn’t sure, it asks',
-      about: 'The Samsung didn’t need this, but 418 other products do. The answer is saved and starts the scoring again for that one product. The new result shows in about two seconds.',
+      about: 'The Samsung didn’t need this, but 418 other products do. The answer is saved and starts the scoring again for that one product. The new result shows within a few seconds.',
       caption: 'What an answer looks like',
       example: [
         '{',
