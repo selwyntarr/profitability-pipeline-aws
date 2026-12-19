@@ -29,6 +29,11 @@ let diagramNumber = 0;
 let channelEverywhere = false;
 let replyTo = null;
 let board = '';
+const views = {
+  tickets: { page: 'desk', heading: 'title' },
+  build: { page: 'board', heading: 'board-title', title: 'Build' },
+  pipeline: { page: 'pipeline-page', heading: 'pipeline-title', title: 'Pipeline' },
+};
 const decisions = {
   Planned: { action: 'approve', label: 'Approve plan', prompt: 'Add a condition, or say what to change' },
   Review: { action: 'accept', label: 'Accept work', prompt: 'Add a comment, or say what to change' },
@@ -386,18 +391,20 @@ function openDrawer(id) {
   get('drawer-content').scrollTop = 0;
 }
 
-function buildOpen() {
-  return location.hash === '#build';
+function openView() {
+  const name = location.hash.slice(1);
+  return Object.hasOwn(views, name) ? name : 'tickets';
 }
 
 function showView() {
-  const build = buildOpen();
-  get('desk').hidden = build;
-  get('board').hidden = !build;
+  const open = openView();
+  for (const [name, view] of Object.entries(views)) {
+    get(view.page).hidden = name !== open;
+    get(`view-${name}`).setAttribute('aria-current', name === open ? 'page' : 'false');
+  }
   get('view-tickets').href = `#${selected?.id || ''}`;
-  get('view-tickets').setAttribute('aria-current', build ? 'false' : 'page');
-  get('view-build').setAttribute('aria-current', build ? 'page' : 'false');
-  document.title = build ? 'Build · Pipeline Folio' : selected ? `${selected.id} · Pipeline Folio` : 'Pipeline Folio';
+  const title = views[open].title || selected?.id;
+  document.title = title ? `${title} · Pipeline Folio` : 'Pipeline Folio';
 }
 
 function element(tag, className = '', ...children) {
@@ -466,7 +473,7 @@ async function refreshBoard() {
 
 function selectPlan() {
   const find = id => plans.find(plan => plan.id === id);
-  selected = find(location.hash.slice(1)) || (buildOpen() && find(selected?.id)) || plans[0] || null;
+  selected = find(location.hash.slice(1)) || (openView() !== 'tickets' && find(selected?.id)) || plans[0] || null;
   showView();
   renderRail();
   renderPlan(selected);
@@ -636,7 +643,7 @@ editor.addEventListener('cancel', event => { event.preventDefault(); closeEditor
 window.addEventListener('hashchange', () => {
   if (drawer.open) drawer.close();
   showMessage('');
-  if (buildOpen()) {
+  if (openView() !== 'tickets') {
     showView();
   } else {
     if (location.hash.slice(1) !== selected?.id) {
@@ -648,7 +655,7 @@ window.addEventListener('hashchange', () => {
     selectPlan();
   }
   window.scrollTo(0, 0);
-  get(buildOpen() ? 'board-title' : 'title').focus({ preventScroll: true });
+  get(views[openView()].heading).focus({ preventScroll: true });
 });
 form.addEventListener('submit', async event => {
   event.preventDefault();
