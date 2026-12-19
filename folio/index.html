@@ -95,7 +95,7 @@
             <tr><th>Price now against the 90-day average</th><td>85% or more</td><td>Any</td></tr>
           </tbody>
         </table></div>
-        <p>A product has to pass every line. Anything else is a Skip, and so is a product the shop restricts. The limits are in <code>config/costs.yml</code>.</p>
+        <p>A product has to pass every line. One that misses Watch is a Skip, and so is one the shop restricts. A product with no shop price gets no verdict. The limits are in <code>config/costs.yml</code>.</p>
       </section>
       <section>
         <h2>Where data is kept</h2>
@@ -121,11 +121,11 @@
         <tr><th>A supplier sends the same list again</th><td>Each product keeps the same ID, so it is updated instead of added twice.</td></tr>
         <tr><th>It isn’t sure two products are the same</th><td>It asks a person and doesn’t score the product until they answer.</td></tr>
         <tr><th>Two changes to one product arrive together</th><td>A result is only saved if nothing newer was saved first. Otherwise it reads everything again.</td></tr>
-        <tr><th>A Lambda keeps failing</th><td>After three tries the event goes to a queue of failed events. <code>make redrive</code> runs it again.</td></tr>
+        <tr><th>Clean up or scoring keeps failing</th><td>After three tries the event goes to a queue of failed events. <code>make redrive</code> runs it again.</td></tr>
       </tbody>
     </table></div>
     <h2>What it’s built with</h2>
-    <p>Python 3.12 on AWS Lambda, with S3, DynamoDB, EventBridge, SQS and SNS, all set up by Terraform. The dashboard is FastAPI and React. Scanned lists are read by a small vision model, PaddleOCR-VL, on this computer.</p>
+    <p>Python 3.12 on AWS Lambda, with S3, DynamoDB, EventBridge, SQS and SNS, all set up by Terraform. The dashboard is FastAPI and React. Scanned lists are read by a small vision model, PaddleOCR-VL, on this computer, or by Tesseract without it.</p>
     <p>LocalStack stands in for AWS, so it all runs on one computer. It has never run on a real AWS account, and its permissions would need tightening first.</p>
   </main>
   <dialog id="grilling-drawer" class="surface-dialog" aria-labelledby="grilling-drawer-title">

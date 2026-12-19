@@ -4,11 +4,11 @@
   const parts = {
     readers: {
       x: 0, y: 126, title: 'Readers', kind: 'website, emails, file', style: 'out',
-      about: 'Five of the six suppliers come in here: a website, three kinds of email and a dropped file. The scanned list is read by a vision model.',
+      about: 'Five of the six suppliers come in here: a website, three kinds of email and a dropped file. The scanned list is read by a vision model, or by Tesseract if that isn’t installed.',
       facts: {
         'Starts when': '<code>make run-sources</code> runs',
-        Saves: 'The original file, then one CSV in the shared format',
-        'If it fails': 'It stops with an error and uploads nothing',
+        Saves: 'The original files, then each list as a CSV in the shared format',
+        'If it fails': 'A supplier that can’t be read stops with an error. A damaged email attachment is skipped and recorded',
         Code: '<code>sources/</code>',
       },
     },
@@ -24,7 +24,7 @@
       x: 222, y: 262, title: 'API reader', kind: 'Lambda: api-poller', style: 'lambda',
       about: 'Reads the sixth supplier, 100 products to a page, and renames its fields to the shared format.',
       facts: {
-        'Starts when': 'The timer fires',
+        'Starts when': 'The timer fires, or <code>make run-sources</code> runs',
         'If it fails': 'Each page is tried up to three times. Page 2 fails once on purpose in every run, to show this',
         Code: '<code>lambdas/api_poller/</code>',
       },
@@ -114,7 +114,7 @@
     },
     failed: {
       x: 555, y: 262, title: 'Failed events', kind: 'SQS: two queues',
-      about: 'Events a Lambda couldn’t handle after three tries. They wait here until someone runs them again.',
+      about: 'Events that clean-up or scoring couldn’t handle after three tries. They wait here until someone runs them again.',
       facts: {
         'Run again with': '<code>make redrive</code>',
         'Time limit': '24 hours for scoring, because DynamoDB only keeps its changes that long',
@@ -146,7 +146,7 @@
       arrows: ['readers-s3'],
       title: 'The supplier’s website lists the Samsung at £27.31',
       about: 'The reader saves the web page as it was, then writes the product as one row in the same format every supplier ends up in.',
-      caption: 'One row of the shared CSV',
+      caption: 'Part of its row in the shared CSV',
       example: [
         'supplier       Northgate-Web',
         'source         scrape',
@@ -238,7 +238,7 @@
         '{',
         '  "product_id": "<supplier>#<item number>",',
         '  "question": "match",',
-        '  "decision": "Same",',
+        '  "decision": "same",',
         '  "about": "<the suggested shop product>",',
         '  "decided_at": "<when>"',
         '}',
@@ -248,7 +248,7 @@
       name: 'If it fails', parts: ['ingest', 'score', 'failed'],
       arrows: ['ingest-failed', 'score-failed'],
       title: 'Failed work waits in a queue',
-      about: 'If a Lambda fails three times, the event goes to a queue. Once the problem is fixed, one command runs it again. Scoring has to be run again within 24 hours, because DynamoDB only keeps its changes that long.',
+      about: 'If clean-up or scoring fails three times, the event goes to a queue. Once the problem is fixed, one command runs it again. Scoring has to be run again within 24 hours, because DynamoDB only keeps its changes that long.',
       caption: 'Run it again',
       example: ['make redrive'],
     },
