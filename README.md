@@ -47,13 +47,13 @@ make dashboard
 ```
 
 `make setup` runs once and needs the internet. It downloads roughly 1 GB. After that, everything works
-offline. `make demo` takes about two minutes and prints the totals when the demo is ready. Then
+offline. `make demo` takes two to three minutes and prints the totals when the demo is ready. Then
 `make dashboard` opens it at <http://localhost:5173>. Log in with `demo` and `demo123`, and press Ctrl+C
 to stop it.
 
 | Command | What it does |
 |---|---|
-| `make reset-demo` | Puts the demo back to its starting point, in about a minute |
+| `make reset-demo` | Puts the demo back to its starting point, in one to two minutes |
 | `make stats` | Shows how many rows each source sent |
 | `make test` | Runs the unit tests, which don't need Docker |
 | `make down` | Stops everything and deletes the demo's data |
