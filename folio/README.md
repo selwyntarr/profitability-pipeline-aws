@@ -40,6 +40,12 @@ python3 folio/folio.py board
 - A note lasts until the ticket changes step.
 - The board lives in `build.json`. If that file is damaged, the board says so and the Tickets view still works. Delete it to start an empty board.
 
+## Pipeline page
+
+**Pipeline** at the top of the page opens `#pipeline`: seven steps that follow one real product, a diagram of the pipeline's parts, and tables of its limits, storage and failures. Select a step or a part to read about it. Left and Right move between steps.
+
+The text is fixed and doesn't need the demo running. When the pipeline changes, update `index.html` for the tables and `pipeline.js` for the steps and the diagram. A test checks only that the verdict limits match `config/costs.yml`.
+
 ## Grilling sessions
 
 Sessions live in `plans/<TICKET>.grilling/` and open from the list below the channel. The `folio-grill` skill runs a session and records it. Each question is a `##` heading with `### Question`, `### Recommendation` and `### Answer` below it.

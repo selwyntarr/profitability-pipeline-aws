@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import folio
 import server
+from pipeline_shared import config
 
 TITLES = {
     "DEMO-T1": "First",
@@ -57,7 +58,8 @@ def get(build_file):
             request = urllib.request.Request(f"http://{address}{path}", headers={"Host": host or address})
             try:
                 with urllib.request.urlopen(request) as response:
-                    return response.status, json.load(response)
+                    body = response.read().decode()
+                    return response.status, json.loads(body) if response.headers.get_content_type() == "application/json" else body
             except urllib.error.HTTPError as error:
                 return error.code, json.load(error)
 
@@ -201,3 +203,24 @@ def test_notes_reach_the_page_unchanged(run, get):
     note = "<img src=x onerror=alert(1)>"
     run("lane", "DEMO-T1", "--lane", "1", "--step", "build", "--note", note)
     assert get("/api/build")[1]["lanes"][0]["note"] == note
+
+
+def test_pipeline_script_is_served(get):
+    assert '<script defer src="/pipeline.js"></script>' in get("/")[1]
+    status, script = get("/pipeline.js")
+    assert status == 200 and "pipeline-map" in script
+
+
+def test_pipeline_page_shows_the_configured_verdict_limits(get):
+    limits = config.load("costs")["verdict"]
+    rows = {
+        "min_margin": ("Profit as a share of the price", 100, "%"),
+        "min_roi": ("Profit as a share of the cost", 100, "%"),
+        "min_monthly_sales": ("Sales in a month", 1, ""),
+        "min_price_stability": ("Price now against the 90-day average", 100, "%"),
+    }
+    assert limits["buy"].keys() | limits["watch"].keys() == rows.keys()
+    page = get("/")[1]
+    for key, (label, scale, unit) in rows.items():
+        buy, watch = (f"{limits[verdict][key] * scale:g}{unit} or more" if key in limits[verdict] else "Any" for verdict in ("buy", "watch"))
+        assert f"<tr><th>{label}</th><td>{buy}</td><td>{watch}</td></tr>" in page

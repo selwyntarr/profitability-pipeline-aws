@@ -201,3 +201,53 @@ form textarea { display: block; resize: vertical; height: clamp(150px, 30vh, 330
   .paper { padding: 22px 18px 0; }
   .decision { position: static; margin-inline: -18px; padding-inline: 18px; }
 }
+.paper.pipe { padding-top: 26px; }
+.pipe h1 { margin-bottom: 8px; }
+.pipe .lead { max-width: 100ch; margin: 0; font-size: 19px; line-height: 1.4; }
+.pipe .steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 18px 0 0; padding: 0; list-style: none; }
+.pipe .steps button { width: 100%; height: 100%; min-height: 44px; padding: 8px 6px; border: 1px solid var(--control-border); border-radius: 6px; background: none; color: var(--ink); font-weight: 650; }
+.pipe .steps button:hover { background: var(--subtle); }
+.pipe .steps button[aria-pressed=true] { border-color: var(--night); background: var(--night); color: var(--sun); }
+.pipe .map { margin: 16px 0 0; overflow-x: auto; }
+.pipe .map svg { display: block; width: 100%; min-width: 980px; height: auto; }
+.pipe .map text { font-family: var(--sans); fill: var(--ink); }
+.pipe .map marker path { fill: var(--muted); }
+.pipe .node { cursor: pointer; }
+.pipe .node rect { fill: #fff; stroke: var(--control-border); stroke-width: 1.5; }
+.pipe .node.lambda rect { fill: #dcebea; stroke: var(--accent); }
+.pipe .node.out rect { stroke-dasharray: 6 5; }
+.pipe .node .name { font-size: 17px; font-weight: 700; }
+.pipe .node .kind { font-size: 14px; fill: var(--muted); }
+.pipe .node:hover rect { stroke: var(--night); stroke-width: 2.5; }
+.pipe .node.on rect { fill: var(--sun); stroke: var(--night); stroke-width: 2.5; stroke-dasharray: none; }
+.pipe .node.on .kind { fill: var(--ink); }
+.pipe .node:focus { outline: none; }
+.pipe .node:focus-visible rect { stroke: var(--accent); stroke-width: 5; }
+.pipe .edge path { fill: none; stroke: var(--control-border); stroke-width: 2; }
+.pipe .edge text { font-size: 14px; fill: var(--muted); paint-order: stroke; stroke: var(--paper); stroke-width: 5px; }
+.pipe .edge.on path { stroke: var(--night); stroke-width: 3.5; }
+.pipe .edge.on text { fill: var(--ink); font-weight: 700; }
+.pipe .detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 8px 40px; align-content: start; min-height: 262px; margin-top: 14px; padding: 22px 24px; border-radius: 6px; background: var(--subtle); }
+.pipe .detail h2 { margin: 0 0 6px; font-size: 24px; }
+.pipe .detail p { max-width: 60ch; margin: 0 0 10px; }
+.pipe .detail dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 0; }
+.pipe .detail dt { font-weight: 700; }
+.pipe .detail dd { margin: 0; }
+.pipe .detail pre { margin: 0; padding: 14px 16px; border-radius: 6px; background: var(--night); color: var(--sand); font: 14px/1.55 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pipe .detail .caption { margin: 0 0 6px; color: var(--muted); font-size: 14px; }
+.pipe code { font: .9em ui-monospace, Menlo, monospace; }
+.pipe .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 48px; }
+.pipe .scroll { overflow-x: auto; }
+.pipe table { width: 100%; margin-top: 10px; border-collapse: collapse; text-align: left; font-size: 16px; }
+.pipe th, .pipe td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.pipe thead th { border-bottom: 2px solid var(--ink); }
+.pipe td { font-variant-numeric: tabular-nums; }
+@media (max-width: 820px) {
+  .paper.pipe { padding-inline: 18px; }
+  .pipe .steps { grid-template-columns: 1fr 1fr; }
+  .pipe .steps li:last-child { grid-column: 1 / -1; }
+  .pipe .detail, .pipe .pair { grid-template-columns: minmax(0, 1fr); }
+  .pipe .detail { padding: 18px 16px; }
+  .pipe .detail dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .pipe .detail dd { margin-bottom: 8px; }
+}

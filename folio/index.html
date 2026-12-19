@@ -11,11 +11,12 @@
   <script defer src="/vendor/purify.js"></script>
   <script defer src="/vendor/mermaid.js"></script>
   <script defer src="/components.js"></script>
+  <script defer src="/pipeline.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
   <header class="topbar"><a class="brand" href="/">Pipeline Folio</a>
-    <nav class="views" aria-label="Views"><a id="view-tickets" href="#">Tickets</a><a id="view-build" href="#build">Build <b id="lane-count" hidden></b></a></nav>
+    <nav class="views" aria-label="Views"><a id="view-tickets" href="#">Tickets</a><a id="view-build" href="#build">Build <b id="lane-count" hidden></b></a><a id="view-pipeline" href="#pipeline">Pipeline</a></nav>
     <p id="summary" class="summary"></p>
   </header>
   <div id="desk" class="desk">
@@ -75,6 +76,57 @@
     <h1 id="board-title" tabindex="-1">Build board</h1>
     <p id="board-error" class="message" role="status" data-error hidden></p>
     <div id="board-content"></div>
+  </main>
+  <main id="pipeline-page" class="paper board pipe" hidden>
+    <h1 id="pipeline-title" tabindex="-1">How the pipeline works</h1>
+    <p class="lead">Most parts start when the one before them saves something. Follow one real product through the pipeline, or click any part.</p>
+    <ol id="pipeline-steps" class="steps" aria-label="Follow one product"></ol>
+    <div class="map"><svg id="pipeline-map" viewBox="0 0 1280 328" role="group" aria-label="Diagram of the pipeline's parts and what passes between them"></svg></div>
+    <section id="pipeline-detail" class="detail" aria-live="polite"></section>
+    <div class="pair">
+      <section>
+        <h2>What earns each verdict</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>Measure</th><th>Buy</th><th>Watch</th></tr></thead>
+          <tbody>
+            <tr><th>Profit as a share of the price</th><td>25% or more</td><td>15% or more</td></tr>
+            <tr><th>Profit as a share of the cost</th><td>50% or more</td><td>30% or more</td></tr>
+            <tr><th>Sales in a month</th><td>100 or more</td><td>Any</td></tr>
+            <tr><th>Price now against the 90-day average</th><td>85% or more</td><td>Any</td></tr>
+          </tbody>
+        </table></div>
+        <p>A product has to pass every line. One that misses Watch is a Skip, and so is one that Amazon restricts. A product with no shop price gets no verdict. The limits are in <code>config/costs.yml</code>.</p>
+      </section>
+      <section>
+        <h2>Where data is kept</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>Place</th><th>What it holds</th></tr></thead>
+          <tbody>
+            <tr><th>S3 <code>originals/</code></th><td>Every file exactly as it arrived</td></tr>
+            <tr><th>S3 <code>rejected/</code></th><td>Rows it couldn’t use, each with a reason</td></tr>
+            <tr><th><code>products</code></th><td>One clean record for each supplier’s product</td></tr>
+            <tr><th><code>decisions</code></th><td>What a person answered, and earlier answers</td></tr>
+            <tr><th><code>profitability</code></th><td>The match, every cost and the verdict</td></tr>
+            <tr><th><code>runs</code></th><td>How many rows each file had, accepted and rejected</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+    </div>
+    <h2>When something goes wrong</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Problem</th><th>What happens</th></tr></thead>
+      <tbody>
+        <tr><th>A row is missing its price</th><td>That row is rejected with a reason. The rest of the file carries on.</td></tr>
+        <tr><th>The supplier’s API goes down</th><td>Each page is tried up to three times. Nothing is saved until every page has arrived.</td></tr>
+        <tr><th>A supplier sends the same list again</th><td>Each product keeps the same ID, so it is updated instead of added twice.</td></tr>
+        <tr><th>It isn’t sure two products are the same</th><td>It asks a person, and the product isn’t scored unless they say it’s the same.</td></tr>
+        <tr><th>Two changes to one product arrive together</th><td>A result is only saved if nothing newer was saved first. Otherwise it reads everything again.</td></tr>
+        <tr><th>Clean up or scoring keeps failing</th><td>After three tries the event goes to a queue of failed events. <code>make redrive</code> runs it again.</td></tr>
+      </tbody>
+    </table></div>
+    <h2>What it’s built with</h2>
+    <p>Python 3.12 on AWS Lambda, with S3, DynamoDB, EventBridge, SQS and SNS, all set up by Terraform. The dashboard is FastAPI and React. Scanned lists are read by a small vision model, PaddleOCR-VL, on this computer, or by Tesseract without it.</p>
+    <p>LocalStack stands in for AWS, so it all runs on one computer. It has never run on a real AWS account, and its permissions would need tightening first.</p>
   </main>
   <dialog id="grilling-drawer" class="surface-dialog" aria-labelledby="grilling-drawer-title">
     <header class="drawer-header">

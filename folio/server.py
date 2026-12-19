@@ -30,6 +30,7 @@ ASSETS = {
     "/style.css": ("style.css", "text/css"),
     "/components.css": ("components.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
+    "/pipeline.js": ("pipeline.js", "text/javascript"),
     "/components.js": ("components.js", "text/javascript"),
     "/vendor/figtree.woff2": ("node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2", "font/woff2"),
     "/vendor/marked.js": ("node_modules/marked/lib/marked.umd.js", "text/javascript"),
